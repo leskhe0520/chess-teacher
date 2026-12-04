@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204182041';
-import { Board } from './board.js?v=20261204182041';
-import { HybridEngine } from './engine.js?v=20261204182041';
-import * as lichess from './lichess.js?v=20261204182041';
-import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204182041';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204182041';
-import * as coach from './coach.js?v=20261204182041';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204182041';
-import { Voice } from './speech.js?v=20261204182041';
-import { settings, gameStore, stats } from './store.js?v=20261204182041';
-import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204182041';
+import { Chess } from './lib/chess.js?v=20261204182319';
+import { Board } from './board.js?v=20261204182319';
+import { HybridEngine } from './engine.js?v=20261204182319';
+import * as lichess from './lichess.js?v=20261204182319';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204182319';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204182319';
+import * as coach from './coach.js?v=20261204182319';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204182319';
+import { Voice } from './speech.js?v=20261204182319';
+import { settings, gameStore, stats } from './store.js?v=20261204182319';
+import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204182319';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -641,7 +641,9 @@ function updateButtons() {
   $('#btn-hint').hidden = h;
   $('#btn-radar').hidden = h;
   $('#btn-best').hidden = h;
-  $('#human-ctrl').hidden = !isHuman() || p === 'over';
+  $('#human-ctrl').hidden = !isRemote() || state.ended || p === 'over' || p === 'idle';
+  $('#btn-draw').hidden = !isHuman();
+  $('#btn-resign').textContent = isAi() && remote.moves.length < 2 ? '✋ 대국 취소' : '🏳 그만두기(기권)';
   $('#chat').hidden = !isHuman();
   $('#clocks').hidden = !isHuman();
   if (h && state.radar) { state.radar = false; $('#btn-radar').classList.remove('on'); }
@@ -1335,6 +1337,7 @@ function startGame(color, level, intro = [], opts = {}) {
   state.mode = opts.mode || 'coach';
   state.aiLevel = opts.aiLevel || state.aiLevel || 2;
   state.ended = false;
+  state.abandoned = false;
   state.startFen = opts.fen || null;
   state.chess = newGameChess();
   state.userColor = color;
@@ -1584,11 +1587,18 @@ function wire() {
     toast(r.ok ? '무승부를 제안했어요.' : `⚠️ ${r.error}`);
   };
   $('#btn-resign').onclick = async () => {
-    if (!isHuman()) return;
+    if (!isRemote() || state.ended || remoteOver()) return;
     const early = remote.moves.length < 2;
-    if (!confirm(early ? '이 대국을 취소할까요?' : '정말 기권할까요? 패배로 기록돼요.')) return;
+    const msg = early
+      ? '이 대국을 취소할까요? 아직 수가 거의 없어서 리체스 기록에 남지 않아요.'
+      : isAi() ? '이 대국을 그만둘까요? 리체스에는 기권(패)으로 기록돼요. (AI 대국은 레이팅에 영향 없고, 레벨 자동 조정에도 넣지 않아요)' : '정말 기권할까요? 패배로 기록돼요.';
+    if (!confirm(msg)) return;
+    if (isAi()) state.abandoned = true;
     const r = await lichess.api(`/api/board/game/${remote.id}/${early ? 'abort' : 'resign'}`, { method: 'POST' });
-    if (!r.ok) toast(`⚠️ ${r.error}`);
+    if (!r.ok) { state.abandoned = false; toast(`⚠️ ${r.error}`); return; }
+    // 내 차례가 아니거나 실수 검토 중이어도 확실히 끝내기
+    await waitRemote(remoteOver, 5000);
+    if (!state.ended) { setThinking(false); setActions([]); endGame(); }
   };
   $('#chat-form').onsubmit = async (e) => {
     e.preventDefault();
