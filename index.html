@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>체스 선생님</title>
+  <meta name="theme-color" content="#1f3a2e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">♞ 체스 선생님</div>
+    <div class="level" id="level-label"></div>
+    <div class="top-btns">
+      <button class="icon-btn" id="btn-mute" title="음성 켜기/끄기">🔊</button>
+      <button class="icon-btn" id="btn-settings" title="설정">⚙️</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="board-area">
+      <div class="board-row">
+        <div class="evalbar" id="evalbar" title="엔진 기준 내 승률">
+          <div class="eval-fill" id="eval-fill"></div>
+          <span class="eval-label" id="eval-label">내 승률 50%</span>
+        </div>
+        <div class="board-wrap">
+          <div id="board"></div>
+          <div class="replay-note" id="replay-note" hidden>▶ 상대의 응징 수순을 보여드려요 · 보드를 누르면 건너뛰기</div>
+        </div>
+      </div>
+      <div class="board-btns">
+        <button class="btn" id="btn-new">새 게임</button>
+        <button class="btn" id="btn-undo">↩ 무르기</button>
+        <button class="btn" id="btn-hint">💡 힌트</button>
+        <button class="btn" id="btn-radar">📡 위협 레이더</button>
+        <button class="btn ghost" id="btn-flip" title="보드 뒤집기">⇅</button>
+      </div>
+    </section>
+
+    <aside class="coach">
+      <div class="coach-head">
+        <div class="avatar" id="avatar">👩‍🏫</div>
+        <div>
+          <div class="coach-name">체스 선생님</div>
+          <div class="thinking" id="thinking" hidden><span class="dot"></span><span id="thinking-text">선생님이 보고 있어요…</span></div>
+        </div>
+      </div>
+      <div class="bubble info" id="bubble" title="누르면 음성 멈춤"><p>엔진을 준비하고 있어요…</p></div>
+      <div class="actions" id="actions"></div>
+      <details class="panel" open>
+        <summary>기보</summary>
+        <div class="moves" id="moves"></div>
+      </details>
+      <details class="panel">
+        <summary>선생님 이야기 기록</summary>
+        <div class="log" id="log"></div>
+      </details>
+    </aside>
+  </main>
+
+  <!-- 새 게임 -->
+  <dialog id="dlg-new">
+    <form id="form-new" method="dialog">
+      <h3>새 게임</h3>
+      <fieldset>
+        <legend>내 색</legend>
+        <label><input type="radio" name="color" value="w" checked> 백 (먼저 둠)</label>
+        <label><input type="radio" name="color" value="b"> 흑</label>
+        <label><input type="radio" name="color" value="r"> 무작위</label>
+      </fieldset>
+      <fieldset>
+        <legend>상대 실력</legend>
+        <label><input type="radio" name="level" value="1"> 1 입문</label>
+        <label><input type="radio" name="level" value="2" checked> 2 초급</label>
+        <label><input type="radio" name="level" value="3"> 3 중급</label>
+        <label><input type="radio" name="level" value="4"> 4 상급</label>
+        <label><input type="radio" name="level" value="5"> 5 최강</label>
+      </fieldset>
+      <div class="dlg-btns">
+        <button type="button" class="btn ghost" id="btn-new-cancel">취소</button>
+        <button type="submit" class="btn primary">시작</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 승급 -->
+  <dialog id="dlg-promo">
+    <h3>어떤 기물로 승급할까요?</h3>
+    <div class="promo-choices"></div>
+  </dialog>
+
+  <!-- 설정 -->
+  <dialog id="dlg-settings">
+    <form id="form-settings" method="dialog">
+      <h3>설정</h3>
+      <fieldset>
+        <legend>선생님 목소리</legend>
+        <label><input type="radio" name="gender" value="female"> 👩‍🏫 여자 선생님 (SunHi)</label>
+        <label><input type="radio" name="gender" value="male"> 👨‍🏫 남자 선생님 (InJoon)</label>
+        <label class="row">직접 선택 <select id="set-voice"></select></label>
+        <label class="row">말하기 속도 <input type="range" id="set-rate" min="0.7" max="1.5" step="0.1"> <span id="rate-val"></span></label>
+        <label><input type="checkbox" id="set-textonly"> 글로만 보기 (음성 끄기)</label>
+        <button type="button" class="btn ghost" id="btn-voice-test">🔈 목소리 들어보기</button>
+        <p class="note" id="voice-note">💡 Microsoft Edge로 열면 훨씬 자연스러운 한국어 목소리(SunHi, InJoon)를 무료로 쓸 수 있어요.</p>
+      </fieldset>
+      <fieldset>
+        <legend>코칭</legend>
+        <label class="row">설명 빈도
+          <select id="set-coachmode">
+            <option value="all">매 수마다 설명</option>
+            <option value="key">중요한 수만 설명</option>
+          </select>
+        </label>
+        <label class="row">평가 기준
+          <select id="set-strict">
+            <option value="gentle">너그럽게 (초보 추천)</option>
+            <option value="normal">정확하게</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="set-punish"> 실수하면 상대의 응징 수순 보여주기</label>
+        <label><input type="checkbox" id="set-checkwarn"> 위험한 기물이 있으면 두기 전에 경고 (3초 점검)</label>
+        <label><input type="checkbox" id="set-evalbar"> 승률 막대 보이기</label>
+      </fieldset>
+      <div class="dlg-btns">
+        <button type="submit" class="btn primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
