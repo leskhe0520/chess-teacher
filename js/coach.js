@@ -1,5 +1,5 @@
 // 내장 선생님: 상황 요약기의 사실만 가지고 친절한 설명을 만든다.
-import { j, pk, at, pick, moveNoun, moveIf, PIECE_KO, VALUE } from './korean.js?v=20261204175837';
+import { j, pk, at, pick, moveNoun, moveIf, PIECE_KO, VALUE } from './korean.js?v=20261204180036';
 
 // [룩, 퀸] -> '룩과 퀸을'
 function listObj(targets) {

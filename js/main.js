@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204175837';
-import { Board } from './board.js?v=20261204175837';
-import { HybridEngine } from './engine.js?v=20261204175837';
-import * as lichess from './lichess.js?v=20261204175837';
-import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204175837';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204175837';
-import * as coach from './coach.js?v=20261204175837';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204175837';
-import { Voice } from './speech.js?v=20261204175837';
-import { settings, gameStore, stats } from './store.js?v=20261204175837';
-import { colorKo } from './korean.js?v=20261204175837';
+import { Chess } from './lib/chess.js?v=20261204180036';
+import { Board } from './board.js?v=20261204180036';
+import { HybridEngine } from './engine.js?v=20261204180036';
+import * as lichess from './lichess.js?v=20261204180036';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204180036';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204180036';
+import * as coach from './coach.js?v=20261204180036';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204180036';
+import { Voice } from './speech.js?v=20261204180036';
+import { settings, gameStore, stats } from './store.js?v=20261204180036';
+import { colorKo } from './korean.js?v=20261204180036';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

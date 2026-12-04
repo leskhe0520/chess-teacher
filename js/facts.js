@@ -1,7 +1,7 @@
 // 상황 요약기(Fact Extractor)
 // 보드와 엔진 결과에서 "100% 사실"만 뽑아낸다. 선생님(내장/AI)은 이 사실만 가지고 설명한다.
-import { Chess } from './lib/chess.js?v=20261204175837';
-import { VALUE } from './korean.js?v=20261204175837';
+import { Chess } from './lib/chess.js?v=20261204180036';
+import { VALUE } from './korean.js?v=20261204180036';
 
 const opp = (c) => (c === 'w' ? 'b' : 'w');
 

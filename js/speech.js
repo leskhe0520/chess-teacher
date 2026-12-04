@@ -1,5 +1,5 @@
 // 음성 선생님: 문장 단위로 끊어 읽기(긴 문장 끊김 버그 방지), 즉시 중단, 목소리 선택
-import { toSpeech } from './korean.js?v=20261204175837';
+import { toSpeech } from './korean.js?v=20261204180036';
 
 const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
 
