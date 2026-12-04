@@ -33,7 +33,7 @@
 - 📖 스터디: 내 스터디·챕터 보기, 새 스터디, 게임을 스터디에 넣기, 챕터 삭제
 - 🔬 분석: 클라우드 분석·정답표·마스터/리체스/내 오프닝 통계
 - 🛠 API 탐색기: 리체스 공식 API 188개 목록 (요청하지 않은 권한이 필요한 기능은 🔒 표시, 실행 불가)
-- 🔐 로그인 권한은 최소한만 요청해요: `board:play`, `challenge:read`, `challenge:write`, `puzzle:read`, `puzzle:write`, `study:read`. 메시지·팔로우·팀 관리·설정 변경·이메일·대회 참가·스터디 수정 기능은 꺼져 있어요.
+- 🔐 로그인 권한: 체스 기능 권한 15개(`board:play`, `challenge:read/write/bulk`, `study:read/write`, `puzzle:read/write`, `racer:write`, `tournament:write`, `engine:read/write`, `preference:read`, `follow:read`, `team:read`)만 요청해요. 메시지·팀 관리/가입·설정 변경·이메일·팔로우하기·메모는 요청하지 않아 꺼져 있어요.
 - 사람과의 실제 대국은 메인 보드에서 두며, 리체스 공정 플레이 규칙에 따라 코칭·힌트·승률 막대가 꺼져요.
 
 ## 리체스 계정 연동

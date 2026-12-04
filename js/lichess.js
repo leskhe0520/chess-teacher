@@ -293,9 +293,14 @@ export function streamGame(token, id, onEvent, onEnd = () => {}) {
 export const gameUrl = (id) => `${ORIGIN}/${id}`;
 
 // ═════════════════ 범용 API 호출 (리체스 센터·API 탐색기용) ═════════════════
-// 로그인 때 요청하는 권한 — 대국·퍼즐·스터디 보기에 필요한 최소한만
-// (메시지·팀 관리·설정 변경·이메일 등 민감한 권한은 요청하지 않음)
-export const SCOPES = ['board:play', 'challenge:read', 'challenge:write', 'puzzle:read', 'puzzle:write', 'study:read'];
+// 로그인 때 요청하는 권한 — 체스 기능에 필요한 것만
+// 요청하지 않음: msg:write, team:lead, team:write, preference:write, email:read, follow:write, note:write (민감·불필요)
+//               bot:play, web:mod (봇·운영자 전용)
+export const SCOPES = [
+  'board:play', 'challenge:read', 'challenge:write', 'challenge:bulk',
+  'study:read', 'study:write', 'puzzle:read', 'puzzle:write', 'racer:write',
+  'tournament:write', 'engine:read', 'engine:write', 'preference:read', 'follow:read', 'team:read',
+];
 
 // 토큰의 권한·사용자 확인
 export async function tokenInfo(token) {
