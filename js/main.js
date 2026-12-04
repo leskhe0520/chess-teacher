@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204180036';
-import { Board } from './board.js?v=20261204180036';
-import { HybridEngine } from './engine.js?v=20261204180036';
-import * as lichess from './lichess.js?v=20261204180036';
-import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204180036';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204180036';
-import * as coach from './coach.js?v=20261204180036';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204180036';
-import { Voice } from './speech.js?v=20261204180036';
-import { settings, gameStore, stats } from './store.js?v=20261204180036';
-import { colorKo } from './korean.js?v=20261204180036';
+import { Chess } from './lib/chess.js?v=20261204180758';
+import { Board } from './board.js?v=20261204180758';
+import { HybridEngine } from './engine.js?v=20261204180758';
+import * as lichess from './lichess.js?v=20261204180758';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204180758';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204180758';
+import * as coach from './coach.js?v=20261204180758';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204180758';
+import { Voice } from './speech.js?v=20261204180758';
+import { settings, gameStore, stats } from './store.js?v=20261204180758';
+import { colorKo } from './korean.js?v=20261204180758';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,7 +18,8 @@ const state = {
   chess: new Chess(),
   userColor: 'w',
   level: 2,
-  phase: 'loading', // loading | user | thinking | review | opp | over
+  phase: 'loading', // loading | idle | user | thinking | review | opp | over
+  startFen: null,    // 처음 국면이 아닌 곳에서 시작한 게임이면 그 FEN
   view: null,        // 지난 수를 둘러보는 중이면 그 수 번호
   mode: 'coach',     // 'coach' 선생님 상대 | 'lichessAi' 리체스 AI 실제 대국
   aiLevel: 2,
@@ -90,7 +91,9 @@ const isHuman = () => state.mode === 'lichessHuman';
 const isRemote = () => isAi() || isHuman();
 const token = () => settings.get().lichessToken;
 const localUcis = () => state.chess.history({ verbose: true }).map((m) => m.from + m.to + (m.promotion || ''));
-const remoteUcis = () => lichess.normalizePv(START_FEN, remote.moves);
+const remoteStart = () => remote.initialFen || START_FEN;
+const remoteUcis = () => lichess.normalizePv(remoteStart(), remote.moves);
+const newGameChess = () => (state.startFen ? new Chess(state.startFen) : new Chess());
 const remoteOver = () => remote.status && remote.status !== 'started' && remote.status !== 'created';
 
 function notifyRemote() {
@@ -115,11 +118,11 @@ function closeRemote() {
 }
 function connectRemote(id, onFirst) {
   closeRemote();
-  Object.assign(remote, { id, moves: [], status: 'started', winner: null, ready: false, full: null, state: null, gone: null });
+  Object.assign(remote, { id, moves: [], status: 'started', winner: null, ready: false, full: null, state: null, gone: null, initialFen: null });
   remote.gen++;
   const open = () => {
     remote.stream = lichess.streamGame(token(), id, (ev) => {
-      if (ev.type === 'gameFull') remote.full = ev;
+      if (ev.type === 'gameFull') { remote.full = ev; remote.initialFen = ev.initialFen && ev.initialFen !== 'startpos' ? ev.initialFen : null; }
       if (ev.type === 'chatLine') { addChat(ev); return; }
       if (ev.type === 'opponentGone') { remote.gone = ev; humanUpdate(); return; }
       const st = ev.type === 'gameFull' ? ev.state : ev.type === 'gameState' ? ev : null;
@@ -142,7 +145,8 @@ function connectRemote(id, onFirst) {
 function rebuildFromRemote() {
   remote.gen++; // 기다리던 상대 수 대기는 무효
   const ucis = remoteUcis();
-  state.chess = new Chess();
+  state.startFen = remote.initialFen;
+  state.chess = newGameChess();
   for (const u of ucis) state.chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
   for (const k of Object.keys(state.tags)) if (+k >= ucis.length) delete state.tags[k];
   board.setPosition(state.chess.fen());
@@ -296,7 +300,7 @@ async function startHumanGame(gameId) {
       say(['이 앱은 일반 체스만 둘 수 있어요. 이 게임은 리체스 사이트에서 둬 주세요.'], { kind: 'warn', label: '알림' });
       window.open(lichess.gameUrl(gameId), '_blank');
       state.mode = 'coach';
-      return startGame('w', state.level);
+      return showIdle();
     }
     board.setOrientation(state.userColor);
     rebuildFromRemote();
@@ -437,47 +441,92 @@ function endReview() {
   setThinking(false);
   board.clearAnnotations();
   const saved = gameStore.get();
-  if (saved && saved.moves && saved.moves.length && !saved.over) restoreGame(saved);
-  else startGame(state.userColor || 'w', state.level || 2);
+  if (saved && saved.moves && saved.moves.length && !saved.over && saved.mode === 'lichessAi') restoreGame(saved);
+  else showIdle();
 }
 
 // 복기하던 국면에서 선생님과 이어 두기
 function continueFromReview() {
   if (!rv.on) return;
-  if (rv.fens[0].split(' ').slice(0, 4).join(' ') !== START_POS.split(' ').slice(0, 4).join(' ')) { toast('처음 국면에서 시작한 게임만 이어 둘 수 있어요.'); return; }
-  const upto = rv.moves.slice(0, rv.idx);
-  const c = new Chess();
-  for (const mv of upto) c.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+  const c = new Chess(rv.fens[rv.idx]);
   if (c.isGameOver()) { toast('이미 끝난 국면이에요.'); return; }
   rv.on = false;
   rv.token++;
   if (isRemote()) { closeRemote(); remote.id = null; }
-  state.mode = 'coach';
-  state.ended = false;
   state.animToken++;
-  state.chess = c;
-  state.userColor = rv.userColor;
-  state.tags = {};
-  for (const [k, v] of Object.entries(rv.tags)) if (+k < upto.length) state.tags[k] = v;
-  board.setOrientation(state.userColor);
-  board.setPosition(c.fen());
-  board.clearAnnotations();
-  syncBoardDecor();
-  renderMoves();
-  saveGame();
-  levelLabel();
-  setActions([]);
-  say(['좋아요, 이 국면부터 제가 상대가 되어 이어서 둬 볼게요.', '아까와 다른 수를 시도해 보세요!'], { kind: 'info', label: '이어 두기' });
-  if (c.turn() === state.userColor) { state.phase = 'user'; updateButtons(); refreshEval(); showBest(); }
-  else { updateButtons(); opponentTurn(); }
+  startAiGame(rv.userColor, 'auto', { fen: c.fen(), intro: ['좋아요, 이 장면부터 리체스 AI와 이어서 둬 볼게요. 아까와 다른 수를 시도해 보세요!'] });
 }
 
 function reviewCurrentGame() {
-  const c = new Chess();
+  const c = newGameChess();
   const fens = [c.fen()];
   const moves = [];
   for (const u of localUcis()) { const m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); moves.push(m); fens.push(c.fen()); }
   startReview({ fens, moves, userColor: state.userColor, title: '방금 둔 게임' });
+}
+
+// ═════════════ 대국 전 대기 화면 ═════════════
+function showIdle(intro = []) {
+  state.mode = 'coach';
+  state.ended = true;
+  state.startFen = null;
+  state.chess = new Chess();
+  state.tags = {};
+  state.phase = 'idle';
+  board.setOrientation(state.userColor || 'w');
+  board.setPosition(state.chess.fen());
+  board.clearAnnotations();
+  syncBoardDecor();
+  renderMoves();
+  updateButtons();
+  updateEval(50);
+  const a = autoLevel();
+  $('#level-label').textContent = `리체스 AI 추천 레벨 ${a.level}`;
+  say([...intro, `준비되면 리체스 AI와 대국을 시작해요. 지금 추천 레벨은 ${a.level}이에요. (${a.why})`], { kind: 'info' });
+  setActions([['♞ 리체스 AI와 대국 시작', openNewGame, 'primary']]);
+}
+
+// ═════════════ 리체스 AI 레벨 자동 선택 ═════════════
+// 리체스는 AI 레벨을 자동으로 바꿔 주지 않으므로, 내 레이팅과 최근 승패로 앱이 고른다.
+// 레벨별 대략적인 실력(커뮤니티 추정치): 1≈800 2≈1100 3≈1400 4≈1700 5≈2000 6≈2300 7≈2600 8≈3000
+let myPerfs = null;
+function ratingToLevel(r) {
+  if (r < 950) return 1;
+  if (r < 1250) return 2;
+  if (r < 1550) return 3;
+  if (r < 1850) return 4;
+  if (r < 2150) return 5;
+  if (r < 2450) return 6;
+  if (r < 2750) return 7;
+  return 8;
+}
+function autoLevel() {
+  const ad = settings.get().aiAdapt;
+  if (ad?.level) {
+    return { level: ad.level, why: ad.wins || ad.losses ? `최근 결과 반영 · 연승 ${ad.wins || 0} / 연패 ${ad.losses || 0}` : '최근 결과 반영' };
+  }
+  const p = myPerfs || {};
+  const cands = ['rapid', 'classical', 'blitz', 'correspondence'].map((k) => p[k]).filter((x) => x && x.games >= 5 && x.rating);
+  if (cands.length) {
+    const r = Math.max(...cands.map((x) => x.rating));
+    return { level: ratingToLevel(r), why: `리체스 레이팅 ${r} 기준` };
+  }
+  return { level: 1, why: '리체스 기록이 적어서 가장 쉬운 레벨부터' };
+}
+// AI 대국 결과로 레벨 조정: 2연승이면 한 단계 위, 2연패면 한 단계 아래
+function adaptAfterGame(result) {
+  const cur = autoLevel().level;
+  const ad = { level: cur, wins: 0, losses: 0, ...(settings.get().aiAdapt || {}) };
+  ad.level = ad.level || cur;
+  let msg = '';
+  if (state.aiLevel !== ad.level) return ''; // 직접 고른 레벨로 둔 판은 자동 조정에 넣지 않음
+  if (result === 'win') { ad.wins = (ad.wins || 0) + 1; ad.losses = 0; }
+  else if (result === 'loss') { ad.losses = (ad.losses || 0) + 1; ad.wins = 0; }
+  else { ad.wins = 0; ad.losses = 0; }
+  if (ad.wins >= 2 && ad.level < 8) { ad.level++; ad.wins = 0; msg = `2연승이에요! 다음 판부터 레벨 ${ad.level}로 올릴게요.`; }
+  if (ad.losses >= 2 && ad.level > 1) { ad.level--; ad.losses = 0; msg = `조금 어려웠나 봐요. 다음 판은 레벨 ${ad.level}로 낮춰서 감을 잡아 봐요.`; }
+  settings.set({ aiAdapt: ad });
+  return msg;
 }
 
 // ═════════════ 메인 화면 리체스 패널 ═════════════
@@ -486,6 +535,8 @@ async function renderLichessPanel() {
   const r = await lichess.api('/api/account');
   if (r.ok && r.data) {
     const p = r.data.perfs || {};
+    myPerfs = p;
+    if (state.phase === 'idle') $('#level-label').textContent = `리체스 AI 추천 레벨 ${autoLevel().level}`;
     const pick = [['blitz', '블리츠'], ['rapid', '래피드'], ['puzzle', '퍼즐']].filter(([k]) => p[k]?.rating);
     $('#lp-ratings').textContent = pick.map(([k, n]) => `${n} ${p[k].rating}${p[k].prov ? '?' : ''}`).join(' · ');
   }
@@ -624,7 +675,7 @@ function renderMoves(keepView = false) {
 
 function saveGame(extra = {}) {
   const h = state.chess.history({ verbose: true }).map((m) => m.from + m.to + (m.promotion || ''));
-  gameStore.set({ userColor: state.userColor, level: state.level, moves: h, tags: state.tags, mode: state.mode, aiLevel: state.aiLevel, lichessGameId: state.mode === 'lichessAi' ? remote.id : null, ...extra });
+  gameStore.set({ userColor: state.userColor, level: state.level, moves: h, tags: state.tags, startFen: state.startFen, mode: state.mode, aiLevel: state.aiLevel, lichessGameId: state.mode === 'lichessAi' ? remote.id : null, ...extra });
 }
 
 // ── 위협 레이더 ──
@@ -912,6 +963,7 @@ async function endGame() {
     stats.bump('games');
     stats.bump(result === 'win' ? 'wins' : result === 'loss' ? 'losses' : 'draws');
   }
+  if (isAi() && remote.status !== 'aborted' && !state.abandoned) { const m = adaptAfterGame(result); if (m) lines.push(m); }
   say(lines, { kind: result === 'win' ? 'win' : 'info', label: '게임 종료', interrupt: false });
   if (result === 'win') updateEval(100);
   if (result === 'loss') updateEval(0);
@@ -958,7 +1010,7 @@ async function hint() {
 
 // ── ⏮ ◀ ▶ ⏭ 지난 수 둘러보기 (게임은 그대로) ──
 function gameFens() {
-  const c = new Chess();
+  const c = newGameChess();
   const fens = [c.fen()];
   const moves = [];
   for (const m of state.chess.history({ verbose: true })) { const x = c.move({ from: m.from, to: m.to, promotion: m.promotion }); fens.push(c.fen()); moves.push(x); }
@@ -1084,6 +1136,23 @@ function toggleRadar() {
   }
 }
 
+// 무르기 대체: 내 마지막 수 직전 장면부터 리체스 AI 새 대국을 만든다 (기존 대국은 기권 처리)
+async function undoByNewGame() {
+  const c = new Chess(state.chess.fen());
+  const hist = state.chess.history({ verbose: true });
+  const back = hist.length && hist[hist.length - 1].color !== state.userColor ? 2 : 1;
+  const all = gameFens();
+  const target = all.fens[Math.max(0, all.fens.length - 1 - back)];
+  void c;
+  const oldId = remote.id;
+  state.abandoned = true;
+  closeRemote();
+  remote.id = null;
+  if (oldId) lichess.boardResign(token(), oldId).catch?.(() => {});
+  state.abandoned = false;
+  await startAiGame(state.userColor, state.aiLevel, { fen: target, intro: ['한 수 물렀어요. (리체스에서는 이 장면부터 새 대국으로 이어져요)'] });
+}
+
 async function undo() {
   if (state.phase === 'review') return retry();
   if (isRemote()) {
@@ -1096,7 +1165,8 @@ async function undo() {
     const ok = r.ok && (await waitRemote(() => remoteUcis().length < before || remoteOver(), isHuman() ? 20000 : 6000)) && !remoteOver();
     setThinking(false);
     state.phase = 'user';
-    if (!ok) { if (state.chess.turn() !== state.userColor && isHuman()) state.phase = 'opp'; updateButtons(); say([isAi() ? '리체스 AI가 무르기를 받아주지 않았어요.' : '상대가 무르기를 받아주지 않았어요.', '대신 다음 수를 더 신중하게 둬 봐요.'], { kind: 'info' }); return; }
+    if (!ok && isAi() && !remoteOver()) return undoByNewGame(); // 리체스 AI가 안 받아주면 그 장면부터 새 대국으로
+    if (!ok) { if (state.chess.turn() !== state.userColor && isHuman()) state.phase = 'opp'; updateButtons(); say(['상대가 무르기를 받아주지 않았어요.', '대신 다음 수를 더 신중하게 둬 봐요.'], { kind: 'info' }); return; }
     rebuildFromRemote();
     setActions([]);
     say(['한 수 물렀어요. 천천히 다시 생각해 봐요.'], { kind: 'info' });
@@ -1139,28 +1209,21 @@ async function undo() {
 // ── 새 게임 ──
 function openNewGame() {
   const dlg = $('#dlg-new');
-  dlg.querySelector(`[name=level][value="${state.level}"]`).checked = true;
-  dlg.querySelector(`[name=opp][value="${isAi() ? 'lichess' : 'coach'}"]`).checked = true;
+  const a = autoLevel();
+  $('#new-ailevel').options[0].textContent = `자동 — 레벨 ${a.level} (${a.why})`;
   if (isHuman() && !state.ended && !remoteOver()) { say(['지금 사람과 대국 중이에요. 새 게임을 하려면 먼저 이 대국을 끝내 주세요 (기권 또는 무승부).'], { kind: 'warn', label: '대국 중' }); return; }
-  $('#new-ailevel').value = String(state.aiLevel || 2);
-  syncNewDialog();
+  $('#new-ailevel').value = settings.get().aiLevelChoice || 'auto';
   dlg.showModal();
 }
-function syncNewDialog() {
-  const ai = $('#dlg-new').querySelector('[name=opp]:checked').value === 'lichess';
-  $('#fs-level').hidden = ai;
-  $('#fs-ailevel').hidden = !ai;
-  $('#ai-login-note').hidden = !ai || !!token();
-}
-
-async function startAiGame(color, aiLevel) {
+async function startAiGame(color, aiLevel, { fen = null, intro = [] } = {}) {
+  if (aiLevel === 'auto' || !aiLevel) aiLevel = autoLevel().level;
   if (!token()) {
     say(['리체스 AI와 두려면 먼저 설정(⚙️)에서 리체스에 로그인해 주세요.'], { kind: 'warn', label: '로그인 필요' });
     return;
   }
   setThinking(true, '리체스에 대국을 만드는 중…');
   await leaveRemoteGame();
-  const r = await lichess.challengeAi(token(), { level: aiLevel, color });
+  const r = await lichess.challengeAi(token(), { level: aiLevel, color, fen });
   setThinking(false);
   if (r.error) {
     console.warn('challengeAi', r);
@@ -1169,7 +1232,7 @@ async function startAiGame(color, aiLevel) {
       : '리체스 AI 대국을 만들지 못했어요. 잠시 뒤 다시 해 주세요.'], { kind: 'warn', label: '알림' });
     return;
   }
-  startGame(color, state.level, [], { mode: 'lichessAi', aiLevel, gameId: r.id });
+  startGame(color, state.level, intro, { mode: 'lichessAi', aiLevel, gameId: r.id, fen });
 }
 
 function startGame(color, level, intro = [], opts = {}) {
@@ -1179,7 +1242,8 @@ function startGame(color, level, intro = [], opts = {}) {
   state.mode = opts.mode || 'coach';
   state.aiLevel = opts.aiLevel || state.aiLevel || 2;
   state.ended = false;
-  state.chess = new Chess();
+  state.startFen = opts.fen || null;
+  state.chess = newGameChess();
   state.userColor = color;
   state.level = level;
   if (isAi()) connectRemote(opts.gameId);
@@ -1194,8 +1258,9 @@ function startGame(color, level, intro = [], opts = {}) {
   setActions([]);
   updateEval(50);
   levelLabel();
-  say([...intro, isAi() ? `리체스 AI 레벨 ${state.aiLevel}과 실제 대국을 시작해요. 이 게임은 리체스 기록에 남아요.` : `새 게임이에요. 당신은 ${colorKo(color)}이고, 상대는 ${LEVELS[level].name} 레벨이에요.`, color === 'w' ? '먼저 두세요. 중앙을 차지하는 수로 시작해 볼까요?' : '상대가 먼저 둬요. 상대의 첫 수를 잘 보세요.'], { kind: 'info' });
-  if (color === 'b') opponentTurn();
+  const first = state.chess.history().length === 0 && !state.startFen;
+  say([...intro, isAi() ? (opts.fen ? `리체스 AI 레벨 ${state.aiLevel}과 이 장면부터 이어서 둬요.` : `리체스 AI 레벨 ${state.aiLevel}과 대국을 시작해요. 제가 옆에서 매 수 설명해 드릴게요.`) : `새 게임이에요. 당신은 ${colorKo(color)}이고, 상대는 ${LEVELS[level].name} 레벨이에요.`, ...(first ? [color === 'w' ? '먼저 두세요. 중앙을 차지하는 수로 시작해 볼까요?' : '상대가 먼저 둬요. 상대의 첫 수를 잘 보세요.'] : [])], { kind: 'info' });
+  if (state.chess.turn() !== color) opponentTurn();
   else { state.phase = 'user'; updateButtons(); analyse(state.chess.fen(), 1); showBest(); }
 }
 
@@ -1203,16 +1268,17 @@ function restoreGame(g) {
   state.mode = g.mode || 'coach';
   state.aiLevel = g.aiLevel || 2;
   state.ended = false;
+  state.startFen = g.startFen || null;
   if ((g.mode === 'lichessAi' || g.mode === 'lichessHuman') && !g.over) {
     state.userColor = g.userColor;
     state.level = g.level;
     state.tags = g.tags || {};
-    state.chess = new Chess();
+    state.chess = newGameChess();
     board.setOrientation(g.userColor);
     levelLabel();
     if (!token() || !g.lichessGameId) {
       state.mode = 'coach';
-      return startGame('w', g.level || 2, ['리체스 로그인이 풀려서 지난 리체스 대국을 이어갈 수 없어요.']);
+      return showIdle(['리체스 로그인이 풀려서 지난 리체스 대국을 이어갈 수 없어요.']);
     }
     state.phase = 'opp';
     updateButtons();
@@ -1229,7 +1295,7 @@ function restoreGame(g) {
     return;
   }
   if (isRemote()) remote.id = g.lichessGameId;
-  state.chess = new Chess();
+  state.chess = newGameChess();
   state.userColor = g.userColor;
   state.level = g.level;
   state.tags = g.tags || {};
@@ -1367,10 +1433,10 @@ function wire() {
     let color = fd.get('color');
     if (color === 'r') color = Math.random() < 0.5 ? 'w' : 'b';
     $('#dlg-new').close();
-    if (fd.get('opp') === 'lichess') startAiGame(color, +$('#new-ailevel').value);
-    else startGame(color, +fd.get('level'));
+    const lv = $('#new-ailevel').value;
+    settings.set({ aiLevelChoice: lv });
+    startAiGame(color, lv === 'auto' ? 'auto' : +lv);
   };
-  $('#dlg-new').querySelectorAll('[name=opp]').forEach((r) => (r.onchange = syncNewDialog));
   $('#btn-new-cancel').onclick = () => $('#dlg-new').close();
 
   $('#set-rate').oninput = (e) => ($('#rate-val').textContent = parseFloat(e.target.value).toFixed(1) + '배');
@@ -1526,10 +1592,8 @@ async function main() {
     await sleep(1500);
   }
   const saved = gameStore.get();
-  if (saved && saved.moves && saved.moves.length && !saved.over) restoreGame(saved);
-  else {
-    startGame('w', saved?.level || 2, coach.GREETING);
-  }
+  if (saved && saved.moves && saved.moves.length && !saved.over && saved.mode === 'lichessAi') restoreGame(saved);
+  else showIdle(coach.GREETING);
 }
 
 main();

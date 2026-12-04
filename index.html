@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/style.css?v=20261204180036">
+  <link rel="stylesheet" href="css/style.css?v=20261204180758">
 </head>
 <body>
   <header class="top">
@@ -110,29 +110,16 @@
         <label><input type="radio" name="color" value="b"> 흑</label>
         <label><input type="radio" name="color" value="r"> 무작위</label>
       </fieldset>
-      <fieldset>
-        <legend>상대</legend>
-        <label><input type="radio" name="opp" value="coach" checked> 👩‍🏫 선생님 상대 (사람다운 실수, 무르기·다시 두기 자유)</label>
-        <label><input type="radio" name="opp" value="lichess"> ♞ 리체스 AI와 실제 대국 (선생님 설명 그대로 + 리체스 기록에 남음)</label>
-        <p class="note" id="ai-login-note" hidden>리체스 AI와 두려면 먼저 설정(⚙️)에서 리체스에 로그인해 주세요.</p>
-      </fieldset>
-      <fieldset id="fs-ailevel" hidden>
-        <legend>리체스 AI 레벨</legend>
+      <fieldset id="fs-ailevel">
+        <legend>♞ 리체스 AI 레벨</legend>
         <label class="row">레벨
           <select id="new-ailevel">
-            <option value="1">1 (가장 쉬움)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
-            <option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8 (가장 강함)</option>
+            <option value="auto">자동</option>
+            <option value="1">1 (가장 쉬움 · 약 800)</option><option value="2">2 (약 1100)</option><option value="3">3 (약 1400)</option><option value="4">4 (약 1700)</option>
+            <option value="5">5 (약 2000)</option><option value="6">6 (약 2300)</option><option value="7">7 (약 2600)</option><option value="8">8 (가장 강함 · 약 3000)</option>
           </select>
         </label>
-        <p class="note">선생님 코칭은 그대로 받아요. 실수했을 때 '다시 두기'는 되지만, 상대가 이미 둔 뒤의 무르기는 리체스 AI가 받아줄 때만 돼요.</p>
-      </fieldset>
-      <fieldset id="fs-level">
-        <legend>상대 실력</legend>
-        <label><input type="radio" name="level" value="1"> 1 입문</label>
-        <label><input type="radio" name="level" value="2" checked> 2 초급</label>
-        <label><input type="radio" name="level" value="3"> 3 중급</label>
-        <label><input type="radio" name="level" value="4"> 4 상급</label>
-        <label><input type="radio" name="level" value="5"> 5 최강</label>
+        <p class="note">자동: 내 리체스 레이팅으로 시작해서, 2연승하면 한 단계 올리고 2연패하면 한 단계 내려요. 선생님 설명·다시 두기·무르기·힌트는 그대로예요. 게임은 리체스 기록에 남아요.</p>
       </fieldset>
       <div class="dlg-btns">
         <button type="button" class="btn ghost" id="btn-new-cancel">취소</button>
@@ -230,6 +217,6 @@
   </div>
   <div class="toasts" id="toasts"></div>
 
-  <script type="module" src="js/main.js?v=20261204180036"></script>
+  <script type="module" src="js/main.js?v=20261204180758"></script>
 </body>
 </html>

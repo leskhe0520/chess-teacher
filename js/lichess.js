@@ -3,7 +3,7 @@
 //  · 엔드게임 테이블베이스: 기물 7개 이하는 완벽한 정답 (토큰 불필요)
 //  · 오프닝 탐색기(explorer): 실제 사람들이 둔 수 (리체스 토큰 필요, 무료)
 // 리체스 규칙: 한 번에 요청 하나씩, 429를 받으면 1분 쉬기.
-import { Chess } from './lib/chess.js?v=20261204180036';
+import { Chess } from './lib/chess.js?v=20261204180758';
 
 const API = 'https://lichess.org/api/cloud-eval';
 const TB = 'https://tablebase.lichess.ovh/standard';
@@ -250,8 +250,10 @@ export async function importGame(token, pgn) {
 }
 
 // ── 리체스 AI 대국 ──
-export async function challengeAi(token, { level, color }) {
-  const r = await call('/api/challenge/ai', token, { form: { level: String(level), color: color === 'w' ? 'white' : 'black', variant: 'standard' } });
+export async function challengeAi(token, { level, color, fen }) {
+  const form = { level: String(level), color: color === 'w' ? 'white' : 'black', variant: 'standard' };
+  if (fen) form.fen = fen; // 특정 국면부터 시작 (무르기 대체·이어 두기용)
+  const r = await call('/api/challenge/ai', token, { form });
   if (!r.ok || !r.json?.id) return { error: r.status === 401 || r.status === 403 ? 'auth' : 'fail', status: r.status, detail: r.json };
   return { id: r.json.id };
 }
