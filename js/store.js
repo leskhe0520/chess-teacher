@@ -12,6 +12,9 @@ const DEFAULTS = {
     showEvalBar: true,
     checkWarn: true,       // 3초 점검 경고
     showPunish: true,      // 응징 수순 애니메이션
+    engineMode: 'lichess', // 'lichess' 리체스 우선 | 'local' 내 컴퓨터만
+    lichessToken: '',      // 오프닝 탐색기용 리체스 개인 토큰(권한 없음)
+    useBook: true,         // 상대가 오프닝에서 같은 실력대 사람들이 둔 수를 따라 둠
   },
   game: null,              // { userColor, level, moves:[uci] }
   stats: { games: 0, wins: 0, losses: 0, draws: 0, mistakes: {}, radarUses: 0, hintUses: 0, retries: 0 },

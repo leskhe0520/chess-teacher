@@ -46,11 +46,13 @@
         <div class="avatar" id="avatar">👩‍🏫</div>
         <div>
           <div class="coach-name">체스 선생님</div>
+          <div class="source" id="source"></div>
           <div class="thinking" id="thinking" hidden><span class="dot"></span><span id="thinking-text">선생님이 보고 있어요…</span></div>
         </div>
       </div>
       <div class="bubble info" id="bubble" title="누르면 음성 멈춤"><p>엔진을 준비하고 있어요…</p></div>
       <div class="actions" id="actions"></div>
+      <div class="opening" id="opening" hidden></div>
       <details class="panel" open>
         <summary>기보</summary>
         <div class="moves" id="moves"></div>
@@ -124,6 +126,21 @@
         <label><input type="checkbox" id="set-punish"> 실수하면 상대의 응징 수순 보여주기</label>
         <label><input type="checkbox" id="set-checkwarn"> 위험한 기물이 있으면 두기 전에 경고 (3초 점검)</label>
         <label><input type="checkbox" id="set-evalbar"> 승률 막대 보이기</label>
+      </fieldset>
+      <fieldset>
+        <legend>분석 자원 (리체스)</legend>
+        <label class="row">분석 방식
+          <select id="set-enginemode">
+            <option value="lichess">리체스 우선 (내 컴퓨터 절약)</option>
+            <option value="local">내 컴퓨터만 (오프라인)</option>
+          </select>
+        </label>
+        <p class="note">리체스 우선: 리체스 서버에 저장된 깊은 분석과 엔드게임 정답표를 먼저 쓰고, 거기 없는 국면만 내 컴퓨터가 계산해요.</p>
+        <label class="row">리체스 토큰 <input type="password" id="set-token" placeholder="lip_로 시작 (선택)" autocomplete="off"></label>
+        <div class="row"><button type="button" class="btn ghost" id="btn-token-check">연결 확인</button> <span id="token-status"></span></div>
+        <label><input type="checkbox" id="set-usebook"> 오프닝에서 상대가 같은 실력대 사람들이 실제로 둔 수를 두기 (토큰 필요)</label>
+        <p class="note">토큰은 <a href="https://lichess.org/account/oauth/token/create?description=chess-teacher" target="_blank" rel="noopener">여기서 무료로 만들 수 있어요</a> (리체스 로그인 → 권한은 아무것도 체크하지 않고 생성). 토큰은 이 브라우저에만 저장돼요.</p>
+        <p class="note" id="usage-note"></p>
       </fieldset>
       <div class="dlg-btns">
         <button type="submit" class="btn primary">저장</button>

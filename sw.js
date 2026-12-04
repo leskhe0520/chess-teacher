@@ -1,8 +1,8 @@
 // 오프라인 캐시: 새 버전을 배포하면 VERSION을 올린다.
-const VERSION = 'ct-v1';
+const VERSION = 'ct-v2';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'assets/pieces.svg',
-  'js/main.js', 'js/board.js', 'js/engine.js', 'js/facts.js', 'js/coach.js', 'js/opponent.js',
+  'js/main.js', 'js/board.js', 'js/engine.js', 'js/lichess.js', 'js/facts.js', 'js/coach.js', 'js/opponent.js',
   'js/speech.js', 'js/store.js', 'js/korean.js', 'js/lib/chess.js',
   'engine/stockfish-19-lite-single.js', 'engine/stockfish-19-lite-single.wasm',
   'icons/icon-192.png', 'icons/icon-512.png',

@@ -1,6 +1,7 @@
 import { Chess } from './lib/chess.js';
 import { Board } from './board.js';
-import { Engine } from './engine.js';
+import { HybridEngine } from './engine.js';
+import * as lichess from './lichess.js';
 import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js';
 import * as coach from './coach.js';
 import { pickOpponentMove, LEVELS } from './opponent.js';
@@ -38,6 +39,42 @@ function analyse(fen, multipv = 1) {
     if (cache.size > 300) cache.delete(cache.keys().next().value);
   }
   return cache.get(key);
+}
+
+// ── 리체스 오프닝 탐색기 ──
+let tokenWarned = false;
+async function bookMove(fen) {
+  const s = settings.get();
+  if (!s.lichessToken || !s.useBook || s.engineMode === 'local') return null;
+  if (state.level >= 5 || state.chess.history().length >= 24) return null;
+  const book = await lichess.explorer(fen, { token: s.lichessToken, level: state.level });
+  if (!book) return null;
+  if (book.error === 'token') {
+    if (!tokenWarned) { tokenWarned = true; say(['리체스 토큰이 맞지 않아서 오프닝 탐색기를 쓰지 못했어요. 설정에서 토큰을 확인해 주세요.'], { kind: 'warn', label: '알림', interrupt: false }); }
+    return null;
+  }
+  showOpening(book.opening);
+  const uci = lichess.pickBookMove(book);
+  if (uci) setSource('explorer');
+  return uci;
+}
+
+function showOpening(op) {
+  const el = $('#opening');
+  if (!el || !op) return;
+  el.hidden = false;
+  el.textContent = `📖 ${op.eco} ${op.name}`;
+}
+
+const SOURCE_TEXT = {
+  cloud: '☁️ 리체스 클라우드 분석',
+  tablebase: '🎯 리체스 엔드게임 정답표',
+  explorer: '📖 리체스 오프닝 탐색기',
+  local: '💻 내 컴퓨터 엔진',
+};
+function setSource(src) {
+  const el = $('#source');
+  if (el) el.textContent = SOURCE_TEXT[src] || '';
 }
 
 // ── 보드 ──
@@ -294,8 +331,12 @@ async function opponentTurn() {
   updateButtons();
   setThinking(true, '상대가 생각 중…');
   const fenBefore = state.chess.fen();
-  const analysis = await analyse(fenBefore, LEVELS[state.level].multipv);
-  const uci = pickOpponentMove(analysis, state.chess.turn(), state.level);
+  // 오프닝: 같은 실력대 사람들이 리체스에서 실제로 둔 수 (토큰이 있을 때)
+  let uci = await bookMove(fenBefore);
+  if (!uci) {
+    const analysis = await analyse(fenBefore, LEVELS[state.level].multipv);
+    uci = pickOpponentMove(analysis, state.chess.turn(), state.level);
+  }
   await sleep(250);
   setThinking(false);
   const mv = state.chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
@@ -482,6 +523,12 @@ function openSettings() {
   $('#set-evalbar').checked = s.showEvalBar;
   $('#set-checkwarn').checked = s.checkWarn;
   $('#set-punish').checked = s.showPunish;
+  $('#set-enginemode').value = s.engineMode;
+  $('#set-token').value = s.lichessToken;
+  $('#set-usebook').checked = s.useBook;
+  $('#token-status').textContent = '';
+  const u = lichess.usage;
+  $('#usage-note').textContent = `이번 접속에서 리체스 클라우드 ${u.cloud}회 · 정답표 ${u.tablebase}회 · 오프닝 탐색기 ${u.explorer}회 · 내 컴퓨터 ${u.local}회 사용`;
   $('#voice-note').hidden = voice.hasNaturalVoice();
   if (!voice.voices.length) $('#voice-note').textContent = '이 브라우저에서 한국어 음성을 찾지 못했어요. Microsoft Edge로 열면 자연스러운 한국어 목소리(SunHi, InJoon)를 무료로 쓸 수 있어요.';
   dlg.showModal();
@@ -499,7 +546,11 @@ function readSettings() {
     showEvalBar: $('#set-evalbar').checked,
     checkWarn: $('#set-checkwarn').checked,
     showPunish: $('#set-punish').checked,
+    engineMode: $('#set-enginemode').value,
+    lichessToken: $('#set-token').value.trim(),
+    useBook: $('#set-usebook').checked,
   });
+  tokenWarned = false;
   updateAvatar();
   updateEval(null);
 }
@@ -542,6 +593,14 @@ function wire() {
     voice.speak(['안녕하세요, 저는 체스 선생님이에요. 나이트를 f3으로 옮겨 볼까요?']);
     settings.set({ textOnly: was });
   };
+  $('#btn-token-check').onclick = async () => {
+    const t = $('#set-token').value.trim();
+    const st = $('#token-status');
+    if (!t) { st.textContent = '토큰을 붙여 넣어 주세요.'; return; }
+    st.textContent = '확인 중…';
+    const r = await lichess.checkToken(t);
+    st.textContent = r === 'ok' ? '✅ 연결됐어요!' : r === 'invalid' ? '❌ 토큰이 맞지 않아요.' : '⚠️ 리체스에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.';
+  };
   $('#form-settings').onsubmit = (e) => { e.preventDefault(); readSettings(); $('#dlg-settings').close(); };
   $('#bubble').onclick = () => voice.stop();
 }
@@ -553,7 +612,8 @@ async function main() {
   updateButtons();
   setThinking(true, '엔진을 불러오는 중…');
   try {
-    engine = Engine.browser();
+    engine = new HybridEngine({ mode: () => settings.get().engineMode });
+    engine.onSource = setSource;
     await engine.init();
   } catch (e) {
     setThinking(false);
@@ -576,4 +636,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // 테스트/디버그용
-window.__ct = { state, board, analyse };
+window.__ct = { state, board, analyse, lichess };
