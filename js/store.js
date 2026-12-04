@@ -16,6 +16,7 @@ const DEFAULTS = {
     lichessToken: '',      // 오프닝 탐색기용 리체스 개인 토큰(권한 없음)
     useBook: true,
     lichessUser: '',       // 로그인한 리체스 아이디
+    lichessScopes: [],     // 토큰에 실제로 허락된 권한
     autoImport: true,      // 끝난 게임을 리체스로 가져오기         // 상대가 오프닝에서 같은 실력대 사람들이 둔 수를 따라 둠
   },
   game: null,              // { userColor, level, moves:[uci] }

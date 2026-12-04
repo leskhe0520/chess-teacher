@@ -236,3 +236,4 @@ pre.desc { background: #f4f1ea; color: var(--ink); }
 .chat form { gap: 6px; }
 .chat input { flex: 1; }
 .form.wrap { flex-wrap: wrap; }
+.ap-item.locked { opacity: .55; }

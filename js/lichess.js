@@ -183,7 +183,7 @@ export async function startLogin() {
   localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state: stateStr, redirect }));
   const q = new URLSearchParams({
     response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirect,
-    code_challenge_method: 'S256', code_challenge: challenge, scope: ALL_SCOPES.join(' '), state: stateStr,
+    code_challenge_method: 'S256', code_challenge: challenge, scope: SCOPES.join(' '), state: stateStr,
   });
   location.href = `${ORIGIN}/oauth?${q}`;
 }
@@ -293,14 +293,9 @@ export function streamGame(token, id, onEvent, onEnd = () => {}) {
 export const gameUrl = (id) => `${ORIGIN}/${id}`;
 
 // ═════════════════ 범용 API 호출 (리체스 센터·API 탐색기용) ═════════════════
-// 로그인 때 요청하는 권한 — 봇(bot:play)·운영자(web:mod)를 뺀 전부
-export const ALL_SCOPES = [
-  'preference:read', 'preference:write', 'email:read', 'engine:read', 'engine:write',
-  'challenge:read', 'challenge:write', 'challenge:bulk', 'study:read', 'study:write',
-  'tournament:write', 'racer:write', 'puzzle:read', 'puzzle:write',
-  'team:read', 'team:write', 'team:lead', 'follow:read', 'follow:write',
-  'msg:write', 'note:write', 'board:play',
-];
+// 로그인 때 요청하는 권한 — 대국·퍼즐·스터디 보기에 필요한 최소한만
+// (메시지·팀 관리·설정 변경·이메일 등 민감한 권한은 요청하지 않음)
+export const SCOPES = ['board:play', 'challenge:read', 'challenge:write', 'puzzle:read', 'puzzle:write', 'study:read'];
 
 // 토큰의 권한·사용자 확인
 export async function tokenInfo(token) {

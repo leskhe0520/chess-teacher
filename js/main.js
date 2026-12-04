@@ -1079,14 +1079,19 @@ function wire() {
     settings.set({ textOnly: was });
   };
   $('#btn-hub').onclick = () => openHub('me');
-  $('#gate-login').onclick = () => lichess.startLogin();
+  $('#gate-login').onclick = async () => {
+    // 예전 토큰(권한이 넓을 수 있음)은 먼저 폐기
+    const old = settings.get().lichessToken;
+    if (old) { await lichess.logout(old); settings.set({ lichessToken: '', lichessUser: '', lichessScopes: [] }); }
+    lichess.startLogin();
+  };
   $('#gate-token-go').onclick = async () => {
     const t = $('#gate-token').value.trim();
     if (!t) return;
     $('#gate-msg').textContent = '확인 중…';
     const info = await lichess.tokenInfo(t);
     if (!info) { $('#gate-msg').textContent = info === null ? '토큰이 맞지 않아요.' : '리체스에 연결하지 못했어요.'; return; }
-    settings.set({ lichessToken: t, lichessUser: info.userId || '' });
+    settings.set({ lichessToken: t, lichessUser: info.userId || '', lichessScopes: info.scopes });
     location.reload();
   };
   $('#btn-draw').onclick = async () => {
@@ -1154,13 +1159,17 @@ async function main() {
     if (info === null) { settings.set({ lichessToken: '', lichessUser: '' }); await showGate('로그인이 만료됐어요. 다시 로그인해 주세요.'); }
     else if (info) {
       if (!settings.get().lichessUser && info.userId) settings.set({ lichessUser: info.userId });
-      const missing = lichess.ALL_SCOPES.filter((x) => !info.scopes.includes(x));
-      if (missing.length) await showGate(`새로 추가된 리체스 기능을 쓰려면 권한이 더 필요해요. 다시 로그인해 주세요. (부족한 권한 ${missing.length}개)`, true);
+      settings.set({ lichessScopes: info.scopes });
+      const missing = lichess.SCOPES.filter((x) => !info.scopes.includes(x));
+      const extra = info.scopes.filter((x) => !lichess.SCOPES.includes(x));
+      if (missing.length) await showGate(`대국·퍼즐에 필요한 권한이 빠져 있어요. 다시 로그인해 주세요. (부족한 권한 ${missing.length}개)`, true);
+      else if (extra.length) await showGate(`지금 로그인에는 필요 없는 권한(${extra.join(', ')})이 들어 있어요. 다시 로그인하면 기존 토큰을 폐기하고 최소 권한으로 바꿔요.`, true);
     }
   }
   $('#hub-user').textContent = settings.get().lichessUser || '';
   initHub({
     me: () => settings.get().lichessUser || '',
+    can: (scope) => (settings.get().lichessScopes || []).includes(scope),
     onPlayGame: (id) => startHumanGame(id),
     getMainPgn: () => { const c = new Chess(); for (const u of localUcis()) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); return c.history().length ? c.pgn() : ''; },
     getMainFen: () => state.chess.fen(),

@@ -24,7 +24,7 @@ const THEMES = [
 ];
 const STATUS_KO = { mate: '체크메이트', resign: '기권', stalemate: '스테일메이트', timeout: '접속 끊김', draw: '무승부', outoftime: '시간 초과', aborted: '취소', started: '진행 중', created: '시작 전', noStart: '시작 안 함', cheat: '부정행위', variantEnd: '변형 규칙 종료', unknownFinish: '종료' };
 
-let ctx = { me: () => '', onPlayGame: () => {}, getMainPgn: () => '', getMainFen: () => '', toast: () => {} };
+let ctx = { can: () => false, me: () => '', onPlayGame: () => {}, getMainPgn: () => '', getMainFen: () => '', toast: () => {} };
 let viewer;
 let current = null; // 현재 탭 정리 함수
 const streams = new Set();
@@ -47,6 +47,9 @@ function ratingsTable(perfs = {}) {
     `<tr><td>${esc(PERF_KO[k] || k)}</td><td><b>${p.rating ?? p.score ?? ''}</b>${p.prov ? '?' : ''}</td><td>${p.games ?? p.runs ?? ''}${p.games != null ? '판' : p.runs != null ? '회' : ''}</td><td class="${(p.prog || 0) >= 0 ? 'up' : 'down'}">${p.prog ? (p.prog > 0 ? '+' : '') + p.prog : ''}</td></tr>`);
   return rows.length ? `<table class="tbl"><tr><th>종류</th><th>레이팅</th><th>판수</th><th>최근</th></tr>${rows.join('')}</table>` : '<p class="muted">레이팅 기록이 아직 없어요.</p>';
 }
+// 이 로그인에 허락되지 않은 권한이 필요한 기능은 숨김
+const can = (scope) => ctx.can(scope);
+const NOPERM = '<p class="muted small">🔒 최소 권한 로그인이라 이 기능은 꺼져 있어요. 리체스 사이트에서 이용해 주세요.</p>';
 function confirmAct(msg) { return window.confirm(msg); }
 async function act(btn, fn, okText) {
   btn.disabled = true;
@@ -353,7 +356,7 @@ async function openGame(id) {
     title: `${esc(PERF_KO[g.perf] || g.perf || '')} · ${esc(STATUS_KO[g.status] || g.status)}${g.winner ? ` · ${g.winner === 'white' ? '백' : '흑'} 승` : ''}${g.opening ? `<div class="muted small">${esc(g.opening.eco)} ${esc(g.opening.name)}</div>` : ''}`,
     players: { w: `${g.players?.white?.user?.name || 'AI ' + (g.players?.white?.aiLevel || '')} ${g.players?.white?.rating ? `(${g.players.white.rating})` : ''}${acc('white')}`, b: `${g.players?.black?.user?.name || 'AI ' + (g.players?.black?.aiLevel || '')} ${g.players?.black?.rating ? `(${g.players.black.rating})` : ''}${acc('black')}` },
     actions: [
-      ['🔖 북마크', (b) => act(b, () => L.api(`/bookmark/${id}`, { method: 'POST', query: { v: 1 } }), '북마크했어요.')],
+      ...(can('preference:write') ? [['🔖 북마크', (b) => act(b, () => L.api(`/bookmark/${id}`, { method: 'POST', query: { v: 1 } }), '북마크했어요.')]] : []),
       ['💬 관전 채팅', async () => { const c = await L.api(`/api/game/${id}/chat`); viewer.setStatus(c.ok && c.data?.length ? c.data.slice(-15).map((x) => `<div><b>${esc(x.user)}</b>: ${esc(x.text)}</div>`).join('') : '<span class="muted">채팅이 없어요.</span>'); }],
       ['📥 PGN 저장', () => download(`${id}.pgn`, g.pgn)],
       ['↗ 리체스', () => window.open(`${LO}/${id}`, '_blank')],
@@ -375,8 +378,8 @@ async function tabMe() {
     <h4>진행 중인 게임</h4><div id="me-playing"></div>
     <h4>레이팅 변화</h4><div id="me-hist"></div>
     <h4>최근 활동</h4><div id="me-act"></div>
-    <h4>계정 설정</h4><div id="me-pref"></div>
-    <h4>팔로우 중</h4><div id="me-follow"></div>`);
+    ${can('preference:read') ? '<h4>계정 설정</h4><div id="me-pref"></div>' : ''}
+    ${can('follow:read') ? '<h4>팔로우 중</h4><div id="me-follow"></div>' : ''}`);
   const prof = $('#me-prof', box);
   busy(prof);
   const r = await L.api('/api/account');
@@ -403,7 +406,7 @@ async function tabMe() {
   // 활동
   L.api(`/api/user/${a.username}/activity`).then((h) => { const b = $('#me-act', box); if (!h.ok) return fail(b, h); b.innerHTML = activityHtml(h.data || []); });
   // 설정·이메일·키즈모드
-  Promise.all([L.api('/api/account/preferences'), L.api('/api/account/email'), L.api('/api/account/kid')]).then(([pr, em, kid]) => {
+  if (can('preference:read')) Promise.all([L.api('/api/account/preferences'), can('email:read') ? L.api('/api/account/email') : Promise.resolve({}), L.api('/api/account/kid')]).then(([pr, em, kid]) => {
     const b = $('#me-pref', box);
     const p = pr.data?.prefs || {};
     const yes = (v) => (v ? '켬' : '끔');
@@ -411,9 +414,9 @@ async function tabMe() {
       <div>이메일: ${esc(em.data?.email || '(볼 수 없음)')}</div>
       <div>언어: ${esc(pr.data?.language || '?')} · 다크 모드: ${esc(p.dark ? '켬' : '끔')} · 기물 세트: ${esc(p.pieceSet || '?')} · 보드: ${esc(p.theme || '?')}</div>
       <div>이동 확인: ${esc(p.submitMove ?? '?')} · 자동 퀸: ${esc(p.autoQueen ?? '?')} · 무르기 허용: ${esc(p.takeback ?? '?')} · 소리: ${yes(p.soundSet !== 'silent')}</div>
-      <div class="row">어린이 모드: <b>${kid.data?.kid ? '켜짐' : '꺼짐'}</b> <button class="btn small" id="kid-toggle">${kid.data?.kid ? '끄기' : '켜기'}</button></div>
+      <div class="row">어린이 모드: <b>${kid.data?.kid ? '켜짐' : '꺼짐'}</b> ${can('preference:write') ? `<button class="btn small" id="kid-toggle">${kid.data?.kid ? '끄기' : '켜기'}</button>` : ''}</div>
       <div class="muted">자세한 설정 변경은 ${ext(`${LO}/account/preferences/display`, '리체스 설정 페이지 ↗')}에서 할 수 있어요.</div></div>`;
-    $('#kid-toggle', b).onclick = async (e) => {
+    if ($('#kid-toggle', b)) $('#kid-toggle', b).onclick = async (e) => {
       const on = !kid.data?.kid;
       if (!confirmAct(on ? '어린이 모드를 켤까요? 채팅·메시지 등이 제한돼요.' : '어린이 모드를 끌까요?')) return;
       await act(e.target, () => L.api('/api/account/kid', { method: 'POST', query: { v: on } }), on ? '어린이 모드를 켰어요.' : '어린이 모드를 껐어요.');
@@ -421,7 +424,7 @@ async function tabMe() {
     };
   });
   // 팔로우
-  L.api('/api/rel/following', { accept: 'application/x-ndjson' }).then(async (f) => {
+  if (can('follow:read')) L.api('/api/rel/following', { accept: 'application/x-ndjson' }).then(async (f) => {
     const b = $('#me-follow', box);
     if (!f.ok) return fail(b, f);
     const list = (Array.isArray(f.data) ? f.data : []).slice(0, 100);
@@ -493,7 +496,7 @@ async function tabPlay() {
     <div class="form"><select id="op-tc">${TC.map(([v, t]) => `<option value="${v}" ${v === '600+5' ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="btn" id="op-go">초대 링크 만들기</button></div>
     <div id="op-out"></div>
     <h4>퍼즐 레이스</h4>
-    <div class="form"><button class="btn" id="race-go">🏁 퍼즐 레이스 만들기</button> <input id="race-id" placeholder="레이스 ID로 결과 보기"><button class="btn" id="race-res">결과</button></div><div id="race-out"></div>
+    <div class="form">${can('racer:write') ? '<button class="btn" id="race-go">🏁 퍼즐 레이스 만들기</button> ' : ''}<input id="race-id" placeholder="레이스 ID로 결과 보기"><button class="btn" id="race-res">결과</button></div><div id="race-out"></div>
     <h4>온라인 봇 목록</h4><div id="pl-bots"></div>`);
   loadChallenges();
   $('#ch-send', box).onclick = async (e) => {
@@ -519,7 +522,7 @@ async function tabPlay() {
     const r = await act(e.target, () => L.api('/api/challenge/open', { method: 'POST', form: { ...tcForm($('#op-tc', box).value), name: '체스 선생님 초대' } }), '초대 링크를 만들었어요.');
     if (r.ok) $('#op-out', box).innerHTML = `<div class="card small">친구에게 이 링크를 보내 주세요: <input class="copy" readonly value="${esc(r.data.url)}"> (백: ${ext(r.data.urlWhite, '백으로 참가')} · 흑: ${ext(r.data.urlBlack, '흑으로 참가')})</div>`;
   };
-  $('#race-go', box).onclick = async (e) => {
+  if ($('#race-go', box)) $('#race-go', box).onclick = async (e) => {
     const r = await act(e.target, () => L.api('/api/racer', { method: 'POST' }), '레이스를 만들었어요.');
     if (r.ok) { $('#race-out', box).innerHTML = `<div class="card small">레이스 ID ${esc(r.data.id)} · ${ext(r.data.url, '레이스 참가 ↗')} (친구에게 링크를 공유하세요)</div>`; $('#race-id', box).value = r.data.id; }
   };
@@ -845,13 +848,13 @@ async function showUser(u) {
     ${d.profile?.bio ? `<p>${esc(d.profile.bio)}</p>` : ''}
     ${ratingsTable(d.perfs)}
     <div class="form wrap">
-      ${me ? '' : `<button class="btn small" id="u-follow">${d.following ? '언팔로우' : '팔로우'}</button>
-      <button class="btn small" id="u-block">${d.blocking ? '차단 해제' : '차단'}</button>
-      <button class="btn small" id="u-msg">✉️ 메시지</button>
+      ${me ? '' : `${can('follow:write') ? `<button class="btn small" id="u-follow">${d.following ? '언팔로우' : '팔로우'}</button>
+      <button class="btn small" id="u-block">${d.blocking ? '차단 해제' : '차단'}</button>` : ''}
+      ${can('msg:write') ? '<button class="btn small" id="u-msg">✉️ 메시지</button>' : ''}
       <button class="btn small" id="u-ch">⚔️ 도전</button>`}
       <button class="btn small" id="u-games">📚 기보</button>
       <button class="btn small" id="u-watch">👀 현재 게임</button>
-      <button class="btn small" id="u-note">📝 메모</button>
+      ${can('note:write') ? '<button class="btn small" id="u-note">📝 메모</button>' : ''}
       <button class="btn small" id="u-teams">팀</button>
       <button class="btn small" id="u-tours">대회 기록</button>
       <button class="btn small" id="u-studies">스터디</button>
@@ -878,7 +881,7 @@ async function showUser(u) {
   q('#u-ch')?.addEventListener('click', () => { openTab('play'); setTimeout(() => { const i = $('#ch-user'); if (i) i.value = d.username; }, 0); });
   q('#u-games').onclick = () => openTab('games', d.username);
   q('#u-watch').onclick = () => watchUser(d.id);
-  q('#u-note').onclick = async () => {
+  if (q('#u-note')) q('#u-note').onclick = async () => {
     const n = await L.api(`/api/user/${d.id}/note`);
     extra.innerHTML = `<div class="card small">${(Array.isArray(n.data) ? n.data : []).map((x) => `<div>${fmtDay(x.date)}: ${esc(x.text)}</div>`).join('') || '<span class="muted">메모가 없어요. (나만 볼 수 있어요)</span>'}
       <div class="form"><input id="u-notet" placeholder="새 메모"><button class="btn small" id="u-notes">저장</button></div></div>`;
@@ -911,7 +914,7 @@ async function tabEvents() {
     <h4>동시대국</h4><div id="ev-simul"></div>
     <h4>내 팀</h4><div id="ev-myteams"></div>
     <h4>팀 찾기</h4><div class="form"><input id="tm-q" placeholder="팀 이름"><button class="btn" id="tm-go">검색</button><button class="btn" id="tm-pop">인기 팀</button></div><div id="tm-out"></div>
-    <h4>팀 소식</h4><div id="ev-upd"></div>
+    ${can('team:read') ? '<h4>팀 소식</h4><div id="ev-upd"></div>' : ''}
     <div id="team-detail"></div>`);
   L.api('/api/tournament').then((r) => {
     const b = $('#ev-arena', box);
@@ -928,9 +931,9 @@ async function tabEvents() {
     if (!r.ok) return fail(o, r);
     const s = r.data;
     o.innerHTML = `<div class="card small"><b>${esc(s.name)}</b> · ${esc(s.status)} · ${s.round}/${s.nbRounds}라운드 · ${s.nbPlayers}명 · ${s.clock ? `${s.clock.limit / 60}+${s.clock.increment}` : ''}
-      <div class="form"><button class="btn small" id="sw-join">참가</button><button class="btn small" id="sw-wd">나가기</button><button class="btn small" id="sw-res">결과</button><button class="btn small" id="sw-games">경기 기보</button>${ext(`${LO}/swiss/${id}`)}</div><div id="sw-x"></div></div>`;
-    $('#sw-join', o).onclick = (e) => act(e.target, () => L.api(`/api/swiss/${id}/join`, { method: 'POST' }), '참가 신청했어요. 대국은 리체스에서 진행돼요.');
-    $('#sw-wd', o).onclick = (e) => act(e.target, () => L.api(`/api/swiss/${id}/withdraw`, { method: 'POST' }), '나갔어요.');
+      <div class="form">${can('tournament:write') ? '<button class="btn small" id="sw-join">참가</button><button class="btn small" id="sw-wd">나가기</button>' : ''}<button class="btn small" id="sw-res">결과</button><button class="btn small" id="sw-games">경기 기보</button>${ext(`${LO}/swiss/${id}`)}</div><div id="sw-x"></div></div>`;
+    if ($('#sw-join', o)) $('#sw-join', o).onclick = (e) => act(e.target, () => L.api(`/api/swiss/${id}/join`, { method: 'POST' }), '참가 신청했어요. 대국은 리체스에서 진행돼요.');
+    if ($('#sw-wd', o)) $('#sw-wd', o).onclick = (e) => act(e.target, () => L.api(`/api/swiss/${id}/withdraw`, { method: 'POST' }), '나갔어요.');
     $('#sw-res', o).onclick = async () => { const x = await L.api(`/api/swiss/${id}/results`, { query: { nb: 30 }, accept: 'application/x-ndjson' }); $('#sw-x', o).innerHTML = (Array.isArray(x.data) ? x.data : []).map((p) => `<div>${p.rank}. ${userLink(p.username)} ${p.points}점 (${p.rating})</div>`).join(''); };
     $('#sw-games', o).onclick = async () => { const x = await L.api(`/api/swiss/${id}/games`, { query: { max: 30 } }); const pg = L.splitPgn(x.text || ''); $('#sw-x', o).innerHTML = pg.map((p, i) => `<div><a href="#" data-sp="${i}">${esc((p.match(/\[White "([^"]*)"/) || [])[1])} – ${esc((p.match(/\[Black "([^"]*)"/) || [])[1])}</a></div>`).join(''); $('#sw-x', o).querySelectorAll('[data-sp]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); viewer.load({ pgn: pg[+a.dataset.sp] }); })); };
   };
@@ -949,7 +952,7 @@ async function tabEvents() {
   const showTeams = (r) => { const o = $('#tm-out', box); if (!r.ok) return fail(o, r); o.innerHTML = (r.data.currentPageResults || []).map((x) => `<div class="row-item">👥 <a href="#" data-team="${esc(x.id)}">${esc(x.name)}</a> · ${x.nbMembers}명</div>`).join('') || '<p class="muted">결과가 없어요.</p>'; bindTeams(o); };
   $('#tm-go', box).onclick = async () => showTeams(await L.api('/api/team/search', { query: { text: $('#tm-q', box).value.trim() } }));
   $('#tm-pop', box).onclick = async () => showTeams(await L.api('/api/team/all'));
-  L.api('/team/updates').then((r) => {
+  if (can('team:read')) L.api('/team/updates').then((r) => {
     const b = $('#ev-upd', box);
     if (!r.ok) { b.innerHTML = '<p class="muted">팀 소식이 없어요.</p>'; return; }
     const list = Array.isArray(r.data) ? r.data : [];
@@ -961,15 +964,15 @@ async function showArena(id) {
   if (!r.ok) return ctx.toast(`⚠️ ${r.error}`);
   const t = r.data;
   const box = setMain(`<h3>${esc(t.fullName)}</h3>
-    <div class="form"><button class="btn" id="ar-back">← 목록</button><button class="btn primary" id="ar-join">참가</button><button class="btn" id="ar-wd">쉬기/나가기</button><button class="btn" id="ar-games">경기 기보</button>${ext(`${LO}/tournament/${id}`)}</div>
+    <div class="form"><button class="btn" id="ar-back">← 목록</button>${can('tournament:write') ? '<button class="btn primary" id="ar-join">참가</button><button class="btn" id="ar-wd">쉬기/나가기</button>' : ''}<button class="btn" id="ar-games">경기 기보</button>${ext(`${LO}/tournament/${id}`)}</div>
     <p class="muted small">${t.clock ? `${t.clock.limit / 60}+${t.clock.increment}` : ''} · ${t.minutes}분 · ${t.nbPlayers}명 · ${t.isFinished ? '끝남' : t.isStarted ? '진행 중' : `시작 ${fmtDate(Date.parse(t.startsAt))}`}</p>
     <p class="note">아레나 대국은 빠르게 이어지므로 실제 대국은 리체스 사이트에서 두는 걸 추천해요.</p>
     <h4>순위</h4><div>${(t.standing?.players || []).map((p) => `<div>${p.rank}. ${userLink(p.name)} ${p.rating} · <b>${p.score}점</b></div>`).join('') || '<p class="muted">아직 없어요.</p>'}</div>
     ${t.podium ? `<h4>시상대</h4>${t.podium.map((p, i) => `<div>${['🥇', '🥈', '🥉'][i]} ${userLink(p.name)} (${p.rating})</div>`).join('')}` : ''}
     <div id="ar-x"></div>`);
   $('#ar-back', box).onclick = () => openTab('events');
-  $('#ar-join', box).onclick = (e) => act(e.target, () => L.api(`/api/tournament/${id}/join`, { method: 'POST' }), '참가했어요! 리체스에서 대국이 배정돼요.');
-  $('#ar-wd', box).onclick = (e) => act(e.target, () => L.api(`/api/tournament/${id}/withdraw`, { method: 'POST' }), '쉬기/나가기 처리했어요.');
+  if ($('#ar-join', box)) $('#ar-join', box).onclick = (e) => act(e.target, () => L.api(`/api/tournament/${id}/join`, { method: 'POST' }), '참가했어요! 리체스에서 대국이 배정돼요.');
+  if ($('#ar-wd', box)) $('#ar-wd', box).onclick = (e) => act(e.target, () => L.api(`/api/tournament/${id}/withdraw`, { method: 'POST' }), '쉬기/나가기 처리했어요.');
   $('#ar-games', box).onclick = async () => { const x = await L.api(`/api/tournament/${id}/games`, { query: { max: 30 } }); const pg = L.splitPgn(x.text || ''); $('#ar-x', box).innerHTML = `<h4>경기</h4>` + pg.map((p, i) => `<div><a href="#" data-ap="${i}">${esc((p.match(/\[White "([^"]*)"/) || [])[1])} – ${esc((p.match(/\[Black "([^"]*)"/) || [])[1])} ${esc((p.match(/\[Result "([^"]*)"/) || [])[1])}</a></div>`).join(''); $('#ar-x', box).querySelectorAll('[data-ap]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); viewer.load({ pgn: pg[+a.dataset.ap] }); })); };
 }
 async function showTeam(id) {
@@ -979,14 +982,14 @@ async function showTeam(id) {
   const t = r.data;
   box.innerHTML = `<div class="card"><h4>👥 ${esc(t.name)}</h4><p class="muted small">리더 ${(t.leaders || [t.leader]).filter(Boolean).map((l) => userLink(l.name)).join(', ')} · ${t.nbMembers}명 ${t.open ? '· 자유 가입' : '· 승인 필요'}</p>
     <p class="small">${esc((t.description || '').slice(0, 400))}</p>
-    <div class="form wrap"><button class="btn small" id="tm-join">${t.joined ? '탈퇴' : '가입'}</button><button class="btn small" id="tm-mem">멤버</button><button class="btn small" id="tm-ar">팀 아레나</button><button class="btn small" id="tm-sw">팀 스위스</button><button class="btn small" id="tm-req">가입 요청(리더)</button>${ext(`${LO}/team/${id}`)}</div><div id="tm-x"></div></div>`;
+    <div class="form wrap">${can('team:write') ? `<button class="btn small" id="tm-join">${t.joined ? '탈퇴' : '가입'}</button>` : ''}${can('team:read') ? '<button class="btn small" id="tm-mem">멤버</button>' : ''}<button class="btn small" id="tm-ar">팀 아레나</button><button class="btn small" id="tm-sw">팀 스위스</button>${can('team:lead') ? '<button class="btn small" id="tm-req">가입 요청(리더)</button>' : ''}${ext(`${LO}/team/${id}`)}</div><div id="tm-x"></div></div>`;
   box.scrollIntoView({ behavior: 'smooth' });
   const x = $('#tm-x', box);
-  $('#tm-join', box).onclick = async (e) => { if (!confirmAct(t.joined ? '팀에서 탈퇴할까요?' : '이 팀에 가입할까요?')) return; await act(e.target, () => L.api(`/team/${id}/${t.joined ? 'quit' : 'join'}`, { method: 'POST' }), t.joined ? '탈퇴했어요.' : '가입(요청)했어요.'); showTeam(id); };
-  $('#tm-mem', box).onclick = async () => { const m = await L.api(`/api/team/${id}/users`, { accept: 'application/x-ndjson' }); x.innerHTML = m.ok ? `<div class="chips">${(Array.isArray(m.data) ? m.data : []).slice(0, 100).map((u) => `<span class="chip">${userLink(u.username || u.name)}</span>`).join('')}</div>` : `<p class="err">${esc(m.error)}</p>`; };
+  if ($('#tm-join', box)) $('#tm-join', box).onclick = async (e) => { if (!confirmAct(t.joined ? '팀에서 탈퇴할까요?' : '이 팀에 가입할까요?')) return; await act(e.target, () => L.api(`/team/${id}/${t.joined ? 'quit' : 'join'}`, { method: 'POST' }), t.joined ? '탈퇴했어요.' : '가입(요청)했어요.'); showTeam(id); };
+  if ($('#tm-mem', box)) $('#tm-mem', box).onclick = async () => { const m = await L.api(`/api/team/${id}/users`, { accept: 'application/x-ndjson' }); x.innerHTML = m.ok ? `<div class="chips">${(Array.isArray(m.data) ? m.data : []).slice(0, 100).map((u) => `<span class="chip">${userLink(u.username || u.name)}</span>`).join('')}</div>` : `<p class="err">${esc(m.error)}</p>`; };
   $('#tm-ar', box).onclick = async () => { const m = await L.api(`/api/team/${id}/arena`, { query: { max: 20 }, accept: 'application/x-ndjson' }); x.innerHTML = (Array.isArray(m.data) ? m.data : []).map((a) => `<div class="row-item">🏆 ${esc(a.fullName)} · ${fmtDate(a.startsAt)} <button class="btn small" data-arena="${a.id}">자세히</button></div>`).join('') || '<p class="muted">없어요.</p>'; x.querySelectorAll('[data-arena]').forEach((b) => (b.onclick = () => showArena(b.dataset.arena))); };
   $('#tm-sw', box).onclick = async () => { const m = await L.api(`/api/team/${id}/swiss`, { query: { max: 20 }, accept: 'application/x-ndjson' }); x.innerHTML = (Array.isArray(m.data) ? m.data : []).map((s) => `<div class="row-item">🇨🇭 ${esc(s.name)} · ${esc(s.status)} · ID ${esc(s.id)}</div>`).join('') || '<p class="muted">없어요.</p>'; };
-  $('#tm-req', box).onclick = async () => {
+  if ($('#tm-req', box)) $('#tm-req', box).onclick = async () => {
     const m = await L.api(`/api/team/${id}/requests`);
     if (!m.ok) { x.innerHTML = `<p class="err">${esc(m.error)} (팀 리더만 볼 수 있어요)</p>`; return; }
     x.innerHTML = arr(m.data).map((q) => `<div class="row-item">${userLink(q.user?.name)} ${esc(q.request?.message || '')} <button class="btn small" data-acc="${esc(q.user?.id)}">수락</button><button class="btn small" data-dec="${esc(q.user?.id)}">거절</button></div>`).join('') || '<p class="muted">요청이 없어요.</p>';
@@ -1001,10 +1004,10 @@ async function tabStudy(user) {
   const box = setMain(`<h3>${esc(who)}의 스터디</h3>
     <div class="form"><button class="btn" id="st-mine">내 스터디</button><button class="btn" id="st-member">참여 중인 스터디</button><input id="st-id" placeholder="스터디 ID 또는 주소"><button class="btn" id="st-open">열기</button></div>
     <div id="st-list"></div>
-    <h4>새 스터디 만들기</h4>
+    ${can('study:write') ? `<h4>새 스터디 만들기</h4>
     <div class="form"><input id="st-name" placeholder="스터디 이름"><select id="st-vis"><option value="private">나만 보기</option><option value="unlisted">링크가 있는 사람</option><option value="public">공개</option></select><button class="btn" id="st-new">만들기</button></div>
     <h4>스터디에 게임 넣기</h4>
-    <div class="form"><input id="st-tid" placeholder="스터디 ID"><input id="st-ch" placeholder="챕터 이름"><button class="btn" id="st-imp-main">지금 둔 게임 넣기</button><button class="btn" id="st-imp-view">보기 보드의 게임 넣기</button></div>`);
+    <div class="form"><input id="st-tid" placeholder="스터디 ID"><input id="st-ch" placeholder="챕터 이름"><button class="btn" id="st-imp-main">지금 둔 게임 넣기</button><button class="btn" id="st-imp-view">보기 보드의 게임 넣기</button></div>` : '<p class="muted small">🔒 스터디 만들기·수정은 최소 권한 로그인이라 꺼져 있어요(보기만 가능).</p>'}`);
   const list = $('#st-list', box);
   const showList = (r) => {
     if (!r.ok) return fail(list, r);
@@ -1015,7 +1018,7 @@ async function tabStudy(user) {
   $('#st-mine', box).onclick = async () => { busy(list); showList(await L.api(`/api/study/by/${who}`, { accept: 'application/x-ndjson' })); };
   $('#st-member', box).onclick = async () => { busy(list); showList(await L.api('/api/study/member', { accept: 'application/x-ndjson' })); };
   $('#st-open', box).onclick = () => { const v = $('#st-id', box).value.trim(); const id = (v.match(/study\/(\w{8})/) || [])[1] || v; if (id) openStudy(id); };
-  $('#st-new', box).onclick = async (e) => {
+  if (can('study:write')) $('#st-new', box).onclick = async (e) => {
     const name = $('#st-name', box).value.trim() || '체스 선생님 스터디';
     const r = await act(e.target, () => L.api('/api/study', { method: 'POST', form: { name, visibility: $('#st-vis', box).value } }), '스터디를 만들었어요.');
     if (r.ok) { $('#st-tid', box).value = r.data.id; $('#st-mine', box).click(); }
@@ -1025,8 +1028,8 @@ async function tabStudy(user) {
     if (!id || !pgn) return ctx.toast('스터디 ID와 게임이 필요해요.');
     await act(btn, () => L.api(`/api/study/${id}/import-pgn`, { method: 'POST', form: { pgn, name: $('#st-ch', box).value.trim() || '체스 선생님 게임' } }), '스터디에 넣었어요.');
   };
-  $('#st-imp-main', box).onclick = (e) => imp(e.target, ctx.getMainPgn());
-  $('#st-imp-view', box).onclick = (e) => {
+  if (can('study:write')) $('#st-imp-main', box).onclick = (e) => imp(e.target, ctx.getMainPgn());
+  if (can('study:write')) $('#st-imp-view', box).onclick = (e) => {
     const c = new Chess(viewer.fens[0]);
     for (const m of viewer.moves) { try { c.move(m.san); } catch { break; } }
     imp(e.target, c.pgn());
@@ -1039,7 +1042,7 @@ async function openStudy(id) {
   if (!r.ok) return list ? fail(list, r) : ctx.toast(`⚠️ ${r.error}`);
   const pgns = L.splitPgn(r.text);
   const head = (p) => Object.fromEntries([...p.matchAll(/\[(\w+) "([^"]*)"\]/g)].map((m) => [m[1], m[2]]));
-  list.innerHTML = `<h4>챕터 ${pgns.length}개</h4>` + pgns.map((p, i) => { const h = head(p); const chId = (h.ChapterURL || '').split('/').pop(); return `<div class="row-item">${i + 1}. ${esc(h.ChapterName || h.Event)} <a href="#" data-chi="${i}">보기 ▶</a> ${chId ? `<button class="btn small" data-del="${esc(chId)}">챕터 삭제</button>` : ''}</div>`; }).join('');
+  list.innerHTML = `<h4>챕터 ${pgns.length}개</h4>` + pgns.map((p, i) => { const h = head(p); const chId = (h.ChapterURL || '').split('/').pop(); return `<div class="row-item">${i + 1}. ${esc(h.ChapterName || h.Event)} <a href="#" data-chi="${i}">보기 ▶</a> ${chId && can('study:write') ? `<button class="btn small" data-del="${esc(chId)}">챕터 삭제</button>` : ''}</div>`; }).join('');
   list.querySelectorAll('[data-chi]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); viewer.load({ pgn: pgns[+a.dataset.chi], goEnd: false }); }));
   list.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => { if (!confirmAct('이 챕터를 삭제할까요? 되돌릴 수 없어요.')) return; await act(b, () => L.api(`/api/study/${id}/${b.dataset.del}`, { method: 'DELETE' }), '삭제했어요.'); openStudy(id); }));
 }
@@ -1080,19 +1083,21 @@ async function tabApi() {
   if (!EP) EP = (await import('./lichess-endpoints.js')).default;
   const tags = [...new Set(EP.map((e) => e.tagKo))];
   box.innerHTML = `<h3>API 탐색기 <span class="muted small">리체스 공식 API ${EP.length}개 전부</span></h3>
-    <p class="note">리체스 API의 모든 기능을 직접 실행해 볼 수 있어요. 바꾸는 요청(POST·DELETE 등)은 실행 전에 한 번 더 확인해요. 봇 계정 전환(되돌릴 수 없음)과 운영자 전용 기능은 뺐어요.</p>
+    <p class="note">리체스 API의 모든 기능을 볼 수 있어요. 🔒 표시는 이 앱이 요청하지 않은 권한이 필요해서 실행할 수 없는 기능이에요. 바꾸는 요청(POST·DELETE 등)은 실행 전에 한 번 더 확인해요. 봇 계정 전환(되돌릴 수 없음)과 운영자 전용 기능은 뺐어요.</p>
     <div class="form"><select id="ap-tag"><option value="">전체 분류</option>${tags.map((t) => `<option>${esc(t)}</option>`).join('')}</select><input id="ap-q" placeholder="검색 (예: puzzle, 팀)"></div>
     <div id="ap-list" class="ap-list"></div><div id="ap-form"></div>`;
   const renderList = () => {
     const tg = $('#ap-tag', box).value, q = $('#ap-q', box).value.trim().toLowerCase();
     const items = EP.map((e, i) => ({ e, i })).filter(({ e }) => (!tg || e.tagKo === tg) && (!q || `${e.path} ${e.summary} ${e.tagKo} ${e.tag}`.toLowerCase().includes(q)));
-    $('#ap-list', box).innerHTML = items.map(({ e, i }) => `<div class="ap-item" data-ep="${i}"><span class="m ${e.method}">${e.method}</span> <code>${esc(e.path)}</code> <span class="muted small">${esc(e.summary)}</span> ${e.scopes.length ? `<span class="scope">${esc(e.scopes.join(', '))}</span>` : ''}</div>`).join('');
+    $('#ap-list', box).innerHTML = items.map(({ e, i }) => `<div class="ap-item ${allowed(e) ? '' : 'locked'}" data-ep="${i}">${allowed(e) ? '' : '🔒 '}<span class="m ${e.method}">${e.method}</span> <code>${esc(e.path)}</code> <span class="muted small">${esc(e.summary)}</span> ${e.scopes.length ? `<span class="scope">${esc(e.scopes.join(', '))}</span>` : ''}</div>`).join('');
     $('#ap-list', box).querySelectorAll('[data-ep]').forEach((x) => (x.onclick = () => apiForm(EP[+x.dataset.ep])));
   };
   $('#ap-tag', box).onchange = renderList;
   $('#ap-q', box).oninput = renderList;
   renderList();
 }
+// 필요한 권한 중 하나라도 있으면 실행 가능 (권한이 없어도 되는 기능은 항상 가능)
+const allowed = (e) => !e.scopes.length || e.scopes.some((x) => can(x));
 function fieldInput(f, prefix) {
   const id = `${prefix}-${f.name.replace(/[^\w]/g, '_')}`;
   const label = `<label class="row" title="${esc(f.desc)}"><span class="fname">${esc(f.name)}${f.required ? ' *' : ''}</span>`;
@@ -1115,7 +1120,8 @@ function apiForm(e) {
     ${qp.length ? `<fieldset><legend>쿼리</legend>${qp.map((f) => fieldInput(f, 'qp')).join('')}</fieldset>` : ''}
     ${bodyFields.length ? `<fieldset><legend>본문 (${esc(e.body.ct)})</legend>${bodyFields.map((f) => fieldInput(f, 'bp')).join('')}</fieldset>` : ''}
     ${rawBody ? `<fieldset><legend>본문 (${esc(e.body.ct)})</legend><textarea id="ap-raw" rows="4"></textarea></fieldset>` : ''}
-    <div class="form"><button class="btn primary" id="ap-run">실행</button><button class="btn" id="ap-stop" hidden>멈추기</button><span class="muted small">결과 형식: ${esc(e.resp.join(', ') || '-')}</span></div>
+    ${allowed(e) ? '' : '<p class="err small">🔒 이 기능에 필요한 권한을 요청하지 않았어요(최소 권한 로그인). 실행하면 리체스가 거절해요.</p>'}
+    <div class="form"><button class="btn primary" id="ap-run" ${allowed(e) ? '' : 'disabled'}>실행</button><button class="btn" id="ap-stop" hidden>멈추기</button><span class="muted small">결과 형식: ${esc(e.resp.join(', ') || '-')}</span></div>
     <pre id="ap-out" class="out"></pre></div>`;
   // 내 아이디 자동 채우기
   box.querySelectorAll('[data-name="username"],[data-name="user"],[data-name="player"]').forEach((i) => { if (!i.value) i.value = meVal; });
