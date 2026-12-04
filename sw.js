@@ -1,5 +1,5 @@
 // 오프라인 캐시: 새 버전을 배포하면 VERSION을 올린다.
-const VERSION = 'ct-v4';
+const VERSION = 'ct-v5';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'assets/pieces.svg',
   'js/main.js', 'js/board.js', 'js/engine.js', 'js/lichess.js', 'js/hub.js', 'js/lichess-endpoints.js', 'js/facts.js', 'js/coach.js', 'js/opponent.js',

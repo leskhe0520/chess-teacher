@@ -237,3 +237,22 @@ pre.desc { background: #f4f1ea; color: var(--ink); }
 .chat input { flex: 1; }
 .form.wrap { flex-wrap: wrap; }
 .ap-item.locked { opacity: .55; }
+
+/* 메인 화면 리체스 패널 */
+.lp { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 10px 0; background: #fbfaf6; }
+.lp-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.lp-head #lp-user { color: var(--muted); font-size: .88rem; }
+.lp-ratings { margin-left: auto; font-size: .82rem; color: var(--accent); font-weight: 700; }
+.lp-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.lp-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 1.15rem; }
+.lp-btn span { font-size: .72rem; font-weight: 600; color: var(--ink); }
+.lp-btn:hover { background: #eef5f0; border-color: var(--accent); }
+.lp-daily { margin-top: 8px; }
+@media (max-width: 600px) {
+  .top { flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; }
+  .brand { font-size: 1.05rem; }
+  .level { order: 3; flex-basis: 100%; font-size: .8rem; }
+  .top-btns { margin-left: auto; display: flex; align-items: center; }
+  #hub-user { display: none; }
+  .lp-grid { grid-template-columns: repeat(5, 1fr); }
+}

@@ -338,6 +338,24 @@ function startEventStream() {
   }, { onEnd: () => setTimeout(() => { if (settings.get().lichessToken) startEventStream(); }, 5000) });
 }
 
+// ═════════════ 메인 화면 리체스 패널 ═════════════
+async function renderLichessPanel() {
+  $('#lp-user').textContent = settings.get().lichessUser || '';
+  const r = await lichess.api('/api/account');
+  if (r.ok && r.data) {
+    const p = r.data.perfs || {};
+    const pick = [['blitz', '블리츠'], ['rapid', '래피드'], ['puzzle', '퍼즐']].filter(([k]) => p[k]?.rating);
+    $('#lp-ratings').textContent = pick.map(([k, n]) => `${n} ${p[k].rating}${p[k].prov ? '?' : ''}`).join(' · ');
+  }
+  // 오늘의 퍼즐 바로 풀기
+  const d = await lichess.api('/api/puzzle/daily');
+  if (d.ok && d.data?.puzzle) {
+    const box = $('#lp-daily');
+    box.innerHTML = `<button class="btn small" id="lp-daily-btn">📅 오늘의 퍼즐 풀기 (레이팅 ${d.data.puzzle.rating})</button>`;
+    $('#lp-daily-btn').onclick = () => { openHub('puzzle'); setTimeout(() => document.querySelector('#pz-daily')?.click(), 50); };
+  }
+}
+
 // ═════════════ 알림 토스트 ═════════════
 function toast(text, buttons = [], ms = 5000) {
   const box = $('#toasts');
@@ -1079,6 +1097,7 @@ function wire() {
     settings.set({ textOnly: was });
   };
   $('#btn-hub').onclick = () => openHub('me');
+  document.querySelectorAll('[data-hub]').forEach((b) => (b.onclick = () => openHub(b.dataset.hub)));
   $('#gate-login').onclick = async () => {
     // 예전 토큰(권한이 넓을 수 있음)은 먼저 폐기
     const old = settings.get().lichessToken;
@@ -1176,6 +1195,7 @@ async function main() {
     toast,
   });
   startEventStream();
+  renderLichessPanel();
   updateAvatar();
   updateEval(50);
   updateButtons();

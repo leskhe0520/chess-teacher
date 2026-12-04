@@ -56,6 +56,22 @@
       </div>
       <div class="bubble info" id="bubble" title="누르면 음성 멈춤"><p>엔진을 준비하고 있어요…</p></div>
       <div class="actions" id="actions"></div>
+      <div class="lp" id="lichess-panel">
+        <div class="lp-head"><b>♞ 리체스</b> <span id="lp-user"></span><span class="lp-ratings" id="lp-ratings"></span></div>
+        <div class="lp-grid">
+          <button class="lp-btn" data-hub="puzzle">🧩<span>퍼즐</span></button>
+          <button class="lp-btn" data-hub="play">⚔️<span>사람과 대국</span></button>
+          <button class="lp-btn" data-hub="games">📚<span>내 기록·복기</span></button>
+          <button class="lp-btn" data-hub="watch">📺<span>TV·중계</span></button>
+          <button class="lp-btn" data-hub="analysis">🔬<span>분석</span></button>
+          <button class="lp-btn" data-hub="people">👥<span>사람·순위</span></button>
+          <button class="lp-btn" data-hub="events">🏆<span>대회·팀</span></button>
+          <button class="lp-btn" data-hub="study">📖<span>스터디</span></button>
+          <button class="lp-btn" data-hub="me">🏠<span>내 정보</span></button>
+          <button class="lp-btn" data-hub="api">🛠<span>API 전체</span></button>
+        </div>
+        <div class="lp-daily" id="lp-daily"></div>
+      </div>
       <div class="chat panel" id="chat" hidden>
         <div class="chat-log" id="chat-log"></div>
         <form id="chat-form" class="row"><input id="chat-input" placeholder="상대에게 채팅" maxlength="140" autocomplete="off"><button class="btn small">보내기</button></form>
