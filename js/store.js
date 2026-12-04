@@ -15,7 +15,8 @@ const DEFAULTS = {
     engineMode: 'lichess', // 'lichess' 리체스 우선 | 'local' 내 컴퓨터만
     lichessToken: '',      // 오프닝 탐색기용 리체스 개인 토큰(권한 없음)
     useBook: true,
-    showBest: false,       // 추천 수 화살표(최대 3개, 굵을수록 좋은 수)
+    showBest: false,
+    showAnalysis: false,   // 메인 화면 분석 패널       // 추천 수 화살표(최대 3개, 굵을수록 좋은 수)
     lichessUser: '',       // 로그인한 리체스 아이디
     lichessScopes: [],     // 토큰에 실제로 허락된 권한
     autoImport: true,      // 끝난 게임을 리체스로 가져오기         // 상대가 오프닝에서 같은 실력대 사람들이 둔 수를 따라 둠

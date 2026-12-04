@@ -3,7 +3,7 @@
 //  · 엔드게임 테이블베이스: 기물 7개 이하는 완벽한 정답 (토큰 불필요)
 //  · 오프닝 탐색기(explorer): 실제 사람들이 둔 수 (리체스 토큰 필요, 무료)
 // 리체스 규칙: 한 번에 요청 하나씩, 429를 받으면 1분 쉬기.
-import { Chess } from './lib/chess.js?v=20261204175258';
+import { Chess } from './lib/chess.js?v=20261204175837';
 
 const API = 'https://lichess.org/api/cloud-eval';
 const TB = 'https://tablebase.lichess.ovh/standard';

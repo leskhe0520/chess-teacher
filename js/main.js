@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204175258';
-import { Board } from './board.js?v=20261204175258';
-import { HybridEngine } from './engine.js?v=20261204175258';
-import * as lichess from './lichess.js?v=20261204175258';
-import { initHub, openHub, loadChallenges } from './hub.js?v=20261204175258';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204175258';
-import * as coach from './coach.js?v=20261204175258';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204175258';
-import { Voice } from './speech.js?v=20261204175258';
-import { settings, gameStore, stats } from './store.js?v=20261204175258';
-import { colorKo } from './korean.js?v=20261204175258';
+import { Chess } from './lib/chess.js?v=20261204175837';
+import { Board } from './board.js?v=20261204175837';
+import { HybridEngine } from './engine.js?v=20261204175837';
+import * as lichess from './lichess.js?v=20261204175837';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204175837';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204175837';
+import * as coach from './coach.js?v=20261204175837';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204175837';
+import { Voice } from './speech.js?v=20261204175837';
+import { settings, gameStore, stats } from './store.js?v=20261204175837';
+import { colorKo } from './korean.js?v=20261204175837';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -19,6 +19,7 @@ const state = {
   userColor: 'w',
   level: 2,
   phase: 'loading', // loading | user | thinking | review | opp | over
+  view: null,        // 지난 수를 둘러보는 중이면 그 수 번호
   mode: 'coach',     // 'coach' 선생님 상대 | 'lichessAi' 리체스 AI 실제 대국
   aiLevel: 2,
   ended: false,
@@ -304,6 +305,7 @@ async function startHumanGame(gameId) {
     startClocks();
     loadChat();
     setSource('');
+    refreshAnalysis();
     say([`리체스 대국이 시작됐어요! 상대는 ${(state.userColor === 'w' ? f.black : f.white)?.name || '상대'}님이에요.`, '공정한 대국을 위해 선생님은 조용히 지켜볼게요. 게임이 끝나면 함께 복기해요.'], { kind: 'info', label: '실전 대국' });
     if (remoteOver()) return endGame();
     if (state.chess.turn() === state.userColor) { state.phase = 'user'; updateButtons(); } else opponentTurn();
@@ -377,6 +379,7 @@ async function reviewGo(i) {
   board.setArrows([]);
   board.setMarks([]);
   renderReviewMoves();
+  refreshAnalysis();
   $('#rv-pos').textContent = `${i} / ${rv.fens.length - 1}`;
   if (i === 0) { updateEval(50); return; }
   // 이 수를 선생님이 해설
@@ -519,10 +522,10 @@ let gateResolve = null;
 
 // ── 보드 ──
 const board = new Board($('#board'), {
-  canSelect: (sq) => state.phase === 'user' && state.chess.get(sq)?.color === state.userColor,
+  canSelect: (sq) => state.phase === 'user' && state.view == null && state.chess.get(sq)?.color === state.userColor,
   targets: (sq) => [...new Set(state.chess.moves({ square: sq, verbose: true }).map((m) => m.to))],
   onMove: (from, to, dragged) => handleUserMove(from, to, dragged),
-  onInteract: () => { voice.stop(); state.animToken++; },
+  onInteract: () => { voice.stop(); state.animToken++; if (state.view != null && !rv.on) navTo(state.chess.history().length); },
 });
 
 function syncBoardDecor() {
@@ -574,6 +577,8 @@ function updateButtons() {
   const p = state.phase;
   const reviewing = p === 'reviewing';
   $('#review-ctrl').hidden = !reviewing;
+  $('#nav-ctrl').hidden = reviewing;
+  $('#btn-ana').hidden = isHuman() && p !== 'over';
   for (const id of ['#btn-new', '#btn-undo', '#btn-hint', '#btn-radar', '#btn-best']) $(id).hidden = reviewing;
   if (reviewing) { $('#human-ctrl').hidden = true; $('#chat').hidden = true; $('#clocks').hidden = true; return; }
   $('#btn-new').hidden = false;
@@ -600,16 +605,21 @@ function updateEval(userWin) {
 }
 
 // ── 기보 표시 ──
-function renderMoves() {
+function renderMoves(keepView = false) {
+  if (!keepView && state.view != null) { state.view = null; $('#view-note').hidden = true; }
   const h = state.chess.history();
   const box = $('#moves');
   let html = '';
+  const cur = state.view == null ? h.length : state.view;
   for (let i = 0; i < h.length; i += 2) {
     const tag = (k) => (state.tags[k] ? `<i class="tag ${state.tags[k]}" title="${coach.CLS_LABEL[state.tags[k]]}"></i>` : '');
-    html += `<div class="mv"><span class="no">${i / 2 + 1}.</span><span>${h[i]}${tag(i)}</span><span>${h[i + 1] ? h[i + 1] + tag(i + 1) : ''}</span></div>`;
+    const cell = (k) => (h[k] ? `<span class="nav-mv ${cur === k + 1 ? 'cur' : ''}" data-ply="${k + 1}">${h[k]}${tag(k)}</span>` : '<span></span>');
+    html += `<div class="mv"><span class="no">${i / 2 + 1}.</span>${cell(i)}${cell(i + 1)}</div>`;
   }
   box.innerHTML = html;
-  box.scrollTop = box.scrollHeight;
+  if (state.view == null) box.scrollTop = box.scrollHeight;
+  else box.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+  if (!keepView) refreshAnalysis();
 }
 
 function saveGame(extra = {}) {
@@ -946,12 +956,92 @@ async function hint() {
   say(h.lines, { kind: 'hint', label: state.hintStage === 1 ? '힌트 1' : '힌트 2' });
 }
 
+// ── ⏮ ◀ ▶ ⏭ 지난 수 둘러보기 (게임은 그대로) ──
+function gameFens() {
+  const c = new Chess();
+  const fens = [c.fen()];
+  const moves = [];
+  for (const m of state.chess.history({ verbose: true })) { const x = c.move({ from: m.from, to: m.to, promotion: m.promotion }); fens.push(c.fen()); moves.push(x); }
+  return { fens, moves };
+}
+async function navTo(i) {
+  if (rv.on) return reviewGo(i);
+  const { fens, moves } = gameFens();
+  const n = fens.length - 1;
+  i = Math.max(0, Math.min(n, i));
+  const prev = state.view == null ? n : state.view;
+  if (i === n) {
+    // 현재 국면으로 돌아옴
+    if (state.view == null) return;
+    state.view = null;
+    $('#view-note').hidden = true;
+    await board.setPosition(state.chess.fen());
+    syncBoardDecor();
+    refreshMarks();
+    renderMoves(true);
+    refreshEval();
+    showBest();
+    refreshAnalysis();
+    return;
+  }
+  state.view = i;
+  bestToken++;
+  const m = moves[i - 1] || null;
+  await board.setPosition(fens[i], i === prev + 1 ? m : null, i === prev + 1 ? 220 : 0);
+  board.setLastMove(m);
+  const ch = new Chess(fens[i]);
+  if (ch.inCheck()) { const k = ch.board().flat().find((p) => p && p.type === 'k' && p.color === ch.turn()); board.setCheck(k.square); } else board.setCheck(null);
+  board.setArrows([]);
+  board.setMarks([]);
+  $('#view-note').hidden = false;
+  $('#view-note').textContent = `${i === 0 ? '처음 국면' : `${Math.floor((i - 1) / 2) + 1}${i % 2 ? '.' : '...'} ${moves[i - 1].san} 뒤`}을 보는 중 · ⏭ 또는 → 키로 현재로`;
+  renderMoves(true);
+  if (!isHuman()) analyse(fens[i], 1).then((a) => { if (state.view === i) updateEval(winPct(a.lines[0], state.userColor)); }).catch(() => {});
+  refreshAnalysis();
+}
+const viewIdx = () => (state.view == null ? state.chess.history().length : state.view);
+
+// ── 🔬 분석 패널 (메인 화면) ──
+let anaTimer = null;
+let anaToken = 0;
+function analysisFen() {
+  if (rv.on) return rv.fens[rv.idx];
+  if (state.view != null) return gameFens().fens[state.view];
+  return state.chess.fen();
+}
+function refreshAnalysis() {
+  const box = $('#ana-panel');
+  const on = settings.get().showAnalysis && !(isHuman() && !state.ended);
+  box.hidden = !on;
+  if (!on) return;
+  const tok = ++anaToken;
+  clearTimeout(anaTimer);
+  const body = $('#ana-body');
+  body.innerHTML = '<p class="muted small">분석 중…</p>';
+  anaTimer = setTimeout(() => {
+    const fen = analysisFen();
+    renderAnalysis(body, fen, {
+      compact: true,
+      stillValid: () => tok === anaToken && analysisFen() === fen,
+      onMastersGame: (pgn) => toast('마스터 대국은 리체스 센터 → 🔬 분석에서 볼 수 있어요.'),
+    });
+  }, 300);
+}
+function toggleAnalysis() {
+  if (isHuman() && !state.ended) return;
+  const on = !settings.get().showAnalysis;
+  settings.set({ showAnalysis: on });
+  $('#btn-ana').classList.toggle('on', on);
+  refreshAnalysis();
+  if (on) $('#ana-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
 // ── 🎯 추천 수 화살표: 좋은 수일수록 굵게 (최대 3개) ──
 const BEST_STYLE = [['green', 24], ['blue', 15], ['orange', 9]];
 let bestToken = 0;
 async function showBest() {
   const tok = ++bestToken;
-  if (!settings.get().showBest || isHuman() || state.phase !== 'user') return;
+  if (!settings.get().showBest || isHuman() || state.phase !== 'user' || state.view != null) return;
   const fen = state.chess.fen();
   let a;
   try { a = await analyse(fen, 3); } catch { return; }
@@ -1252,6 +1342,14 @@ function wire() {
   $('#btn-undo').onclick = undo;
   $('#btn-radar').onclick = toggleRadar;
   $('#btn-best').onclick = toggleBest;
+  $('#btn-ana').onclick = toggleAnalysis;
+  $('#ana-close').onclick = toggleAnalysis;
+  $('#btn-ana').classList.toggle('on', !!settings.get().showAnalysis);
+  $('#nav-first').onclick = () => navTo(0);
+  $('#nav-prev').onclick = () => navTo(viewIdx() - 1);
+  $('#nav-next').onclick = () => navTo(viewIdx() + 1);
+  $('#nav-last').onclick = () => navTo(state.chess.history().length);
+  $('#moves').addEventListener('click', (e) => { const j = e.target.closest('[data-ply]')?.dataset.ply; if (!rv.on && j != null) navTo(+j); });
   $('#btn-best').classList.toggle('on', !!settings.get().showBest);
   $('#btn-settings').onclick = openSettings;
   $('#btn-mute').onclick = () => {
@@ -1292,11 +1390,18 @@ function wire() {
   $('#rv-exit').onclick = endReview;
   $('#moves').addEventListener('click', (e) => { const j = e.target.closest('[data-rv]')?.dataset.rv; if (rv.on && j) reviewGo(+j); });
   document.addEventListener('keydown', (e) => {
-    if (!rv.on || e.target.closest('input, textarea, select') || document.querySelector('dialog[open]')) return;
-    if (e.key === 'ArrowRight') { e.preventDefault(); reviewGo(rv.idx + 1); }
-    if (e.key === 'ArrowLeft') { e.preventDefault(); reviewGo(rv.idx - 1); }
-    if (e.key === 'Home') reviewGo(0);
-    if (e.key === 'End') reviewGo(rv.fens.length - 1);
+    if (e.target.closest('input, textarea, select') || document.querySelector('dialog[open]')) return;
+    if (rv.on) {
+      if (e.key === 'ArrowRight') { e.preventDefault(); reviewGo(rv.idx + 1); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); reviewGo(rv.idx - 1); }
+      if (e.key === 'Home') reviewGo(0);
+      if (e.key === 'End') reviewGo(rv.fens.length - 1);
+      return;
+    }
+    if (e.key === 'ArrowRight') { e.preventDefault(); navTo(viewIdx() + 1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); navTo(viewIdx() - 1); }
+    if (e.key === 'Home') navTo(0);
+    if (e.key === 'End') navTo(state.chess.history().length);
   });
   document.querySelectorAll('[data-hub]').forEach((b) => (b.onclick = () => openHub(b.dataset.hub)));
   $('#gate-login').onclick = async () => {

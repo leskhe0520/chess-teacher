@@ -192,7 +192,7 @@ dialog.hub:not([open]) { display: none; }
 .tbl { border-collapse: collapse; margin: 6px 0; font-size: .88rem; }
 .tbl th, .tbl td { padding: 3px 10px 3px 0; text-align: left; border-bottom: 1px solid var(--line); }
 .tbl.exp { width: 100%; }
-.wdb { width: 45%; display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin-top: 3px; padding: 0 !important; }
+.wdb { width: 100%; min-width: 120px; display: flex; height: 14px; border-radius: 4px; overflow: hidden; }
 .wdb span { display: block; height: 100%; }
 .wdb .w { background: #f2f2f2; border: 1px solid #ccc; } .wdb .d { background: #999; } .wdb .b { background: #333; }
 .row-item { padding: 6px 0; border-bottom: 1px dashed var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -264,3 +264,15 @@ pre.desc { background: #f4f1ea; color: var(--ink); }
 .rv-mv.cur { background: var(--accent); color: #fff; }
 .vw-moves { white-space: normal; word-break: keep-all; }
 #btn-best.on { background: #e6f4ec; border-color: var(--green); color: var(--accent); }
+
+/* 메인 지난 수 둘러보기 · 분석 */
+.nav-ctrl { display: inline-flex; gap: 4px; }
+.nav-ctrl .btn { padding: 9px 12px; }
+.nav-mv { cursor: pointer; border-radius: 4px; padding: 0 3px; }
+.nav-mv.cur { background: var(--accent); color: #fff; }
+#btn-ana.on { background: #e8f0fb; border-color: var(--blue); color: var(--blue); }
+.ana { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 10px 0; background: #fff; font-size: .88rem; max-height: 420px; overflow: auto; }
+.ana-head { display: flex; gap: 8px; align-items: baseline; }
+.ana-head .toast-x { margin-left: auto; color: var(--muted); }
+.ana h5 { margin: 10px 0 4px; }
+.ana .pv { font-family: ui-monospace, monospace; font-size: .82rem; margin: 2px 0; }

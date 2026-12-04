@@ -1,8 +1,8 @@
 // 리체스 센터: 리체스 API 기능을 한곳에 모은 화면
 // 탭: 내 정보 · 대국·도전 · 퍼즐 · 기록·복기 · TV·중계 · 사람 · 대회·팀 · 스터디 · 분석 · API 탐색기
-import { Chess } from './lib/chess.js?v=20261204175258';
-import { Board } from './board.js?v=20261204175258';
-import * as L from './lichess.js?v=20261204175258';
+import { Chess } from './lib/chess.js?v=20261204175837';
+import { Board } from './board.js?v=20261204175837';
+import * as L from './lichess.js?v=20261204175837';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -211,33 +211,11 @@ class Viewer {
     box.innerHTML = '<p class="muted">분석 중…</p>';
     this.anaTimer = setTimeout(async () => {
       if (this.fens[this.idx] !== fen) return;
-      const parts = [];
-      const sanLine = (pv) => { const c = new Chess(fen); const out = []; for (const u of pv.slice(0, 8)) { try { out.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch { break; } } return out.join(' '); };
-      let res = L.tablebaseEligible(fen) ? await L.tablebase(fen, 3) : null;
-      if (!res) res = await L.cloudEval(fen, 3);
-      if (this.fens[this.idx] !== fen) return;
-      if (res) {
-        const label = res.source === 'tablebase' ? '🎯 엔드게임 정답표' : `☁️ 클라우드 분석 (깊이 ${res.depth || '?'})`;
-        parts.push(`<h5>${label}</h5>` + res.lines.map((l) => `<div class="pv"><b>${l.whiteMate != null ? `#${l.whiteMate}` : ((l.whiteCp > 0 ? '+' : '') + (l.whiteCp / 100).toFixed(2))}</b> ${esc(sanLine(l.pv))}</div>`).join(''));
-        if (res.lines[0]) { const u = res.lines[0].pv[0]; this.board.setArrows([[u.slice(0, 2), u.slice(2, 4), 'green']]); }
-      } else parts.push('<h5>☁️ 클라우드 분석</h5><p class="muted">리체스에 저장된 분석이 없는 국면이에요.</p>');
-      for (const [db, name] of [['masters', '👑 마스터 대국'], ['lichess', '🌐 리체스 대국']]) {
-        const r = await L.api(`/${db}`, { host: EXPLORER_HOST, query: { fen, moves: 6, topGames: db === 'masters' ? 3 : 0, recentGames: 0 } });
-        if (this.fens[this.idx] !== fen) return;
-        if (!r.ok || !r.data) { parts.push(`<h5>${name}</h5><p class="muted">불러오지 못했어요.</p>`); continue; }
-        const d = r.data;
-        const tot = (m) => m.white + m.draws + m.black;
-        const rows = (d.moves || []).map((m) => { const t = tot(m) || 1; return `<tr><td><b>${esc(m.san)}</b></td><td>${tot(m).toLocaleString()}</td><td class="wdb"><span style="width:${(m.white / t) * 100}%" class="w"></span><span style="width:${(m.draws / t) * 100}%" class="d"></span><span style="width:${(m.black / t) * 100}%" class="b"></span></td></tr>`; }).join('');
-        const op = d.opening ? `<div class="muted">${esc(d.opening.eco)} ${esc(d.opening.name)}</div>` : '';
-        const tg = (d.topGames || []).map((g) => `<div><a href="#" data-masters="${esc(g.id)}">${esc(g.white.name)} – ${esc(g.black.name)} (${g.year || ''})</a></div>`).join('');
-        parts.push(`<h5>${name}</h5>${op}${rows ? `<table class="tbl exp"><tr><th>수</th><th>판수</th><th>백 / 무 / 흑</th></tr>${rows}</table>` : '<p class="muted">기록이 없어요.</p>'}${tg ? `<div class="topgames">${tg}</div>` : ''}`);
-      }
-      box.innerHTML = parts.join('');
-      box.querySelectorAll('[data-masters]').forEach((a) => (a.onclick = async (e) => {
-        e.preventDefault();
-        const r = await L.api(`/masters/pgn/${a.dataset.masters}`, { host: EXPLORER_HOST });
-        if (r.ok) this.load({ pgn: r.text, goEnd: false });
-      }));
+      await renderAnalysis(box, fen, {
+        stillValid: () => this.fens[this.idx] === fen,
+        onBest: (u) => this.board.setArrows([[u.slice(0, 2), u.slice(2, 4), 'green']]),
+        onMastersGame: (pgn) => this.load({ pgn, goEnd: false }),
+      });
     }, 350);
   }
 
@@ -306,6 +284,38 @@ class Viewer {
     this.setStatus(win ? '<span class="good">🎉 정답! 퍼즐을 풀었어요.</span>' : '<span class="bad">이번엔 놓쳤어요. 수순을 ◀ ▶로 다시 살펴보세요.</span>');
     p.onDone?.(win);
   }
+}
+
+// ═════════════════ 국면 분석 (보기 보드·메인 화면 공용) ═════════════════
+// 클라우드 평가 · 엔드게임 정답표 · 마스터/리체스 오프닝 탐색기
+export async function renderAnalysis(box, fen, { stillValid = () => true, onBest, onMastersGame, compact = false } = {}) {
+  const parts = [];
+  const sanLine = (pv) => { const c = new Chess(fen); const out = []; for (const u of pv.slice(0, compact ? 6 : 8)) { try { out.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch { break; } } return out.join(' '); };
+  let res = L.tablebaseEligible(fen) ? await L.tablebase(fen, 3) : null;
+  if (!res) res = await L.cloudEval(fen, 3);
+  if (!stillValid()) return;
+  if (res) {
+    const label = res.source === 'tablebase' ? '🎯 엔드게임 정답표' : `☁️ 클라우드 분석 (깊이 ${res.depth || '?'})`;
+    parts.push(`<h5>${label}</h5>` + res.lines.map((l) => `<div class="pv"><b>${l.whiteMate != null ? `#${l.whiteMate}` : ((l.whiteCp > 0 ? '+' : '') + (l.whiteCp / 100).toFixed(2))}</b> ${esc(sanLine(l.pv))}</div>`).join('') + '<div class="muted small">점수는 백 기준 (+면 백 우세)</div>');
+    if (res.lines[0]) onBest?.(res.lines[0].pv[0]);
+  } else parts.push('<h5>☁️ 클라우드 분석</h5><p class="muted small">리체스에 저장된 분석이 없는 국면이에요.</p>');
+  for (const [db, name] of [['masters', '👑 마스터 대국'], ['lichess', '🌐 리체스 대국']]) {
+    const r = await L.api(`/${db}`, { host: EXPLORER_HOST, query: { fen, moves: compact ? 5 : 6, topGames: db === 'masters' && !compact ? 3 : 0, recentGames: 0 } });
+    if (!stillValid()) return;
+    if (!r.ok || !r.data) { parts.push(`<h5>${name}</h5><p class="muted small">불러오지 못했어요.</p>`); continue; }
+    const d = r.data;
+    const tot = (m) => m.white + m.draws + m.black;
+    const rows = (d.moves || []).map((m) => { const t = tot(m) || 1; return `<tr><td><b>${esc(m.san)}</b></td><td>${tot(m).toLocaleString()}</td><td><div class="wdb" title="백 ${Math.round((m.white / t) * 100)}% · 무 ${Math.round((m.draws / t) * 100)}% · 흑 ${Math.round((m.black / t) * 100)}%"><span style="width:${(m.white / t) * 100}%" class="w"></span><span style="width:${(m.draws / t) * 100}%" class="d"></span><span style="width:${(m.black / t) * 100}%" class="b"></span></div></td></tr>`; }).join('');
+    const op = d.opening ? `<div class="muted">${esc(d.opening.eco)} ${esc(d.opening.name)}</div>` : '';
+    const tg = (d.topGames || []).map((g) => `<div><a href="#" data-masters="${esc(g.id)}">${esc(g.white.name)} – ${esc(g.black.name)} (${g.year || ''})</a></div>`).join('');
+    parts.push(`<h5>${name}</h5>${op}${rows ? `<table class="tbl exp"><tr><th>수</th><th>판수</th><th>백 / 무 / 흑</th></tr>${rows}</table>` : '<p class="muted small">기록이 없어요.</p>'}${tg ? `<div class="topgames">${tg}</div>` : ''}`);
+  }
+  box.innerHTML = parts.join('');
+  box.querySelectorAll('[data-masters]').forEach((a) => (a.onclick = async (e) => {
+    e.preventDefault();
+    const r = await L.api(`/masters/pgn/${a.dataset.masters}`, { host: EXPLORER_HOST });
+    if (r.ok) onMastersGame?.(r.text);
+  }));
 }
 
 // ═════════════════ 탭 ═════════════════
@@ -1094,7 +1104,7 @@ function tabAnalysis() {
 let EP = null;
 async function tabApi() {
   const box = setMain('<h3>API 탐색기</h3><p class="muted">불러오는 중…</p>');
-  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204175258')).default;
+  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204175837')).default;
   const tags = [...new Set(EP.map((e) => e.tagKo))];
   box.innerHTML = `<h3>API 탐색기 <span class="muted small">리체스 공식 API ${EP.length}개 전부</span></h3>
     <p class="note">리체스 API의 모든 기능을 볼 수 있어요. 🔒 표시는 이 앱이 요청하지 않은 권한이 필요해서 실행할 수 없는 기능이에요. 바꾸는 요청(POST·DELETE 등)은 실행 전에 한 번 더 확인해요. 봇 계정 전환(되돌릴 수 없음)과 운영자 전용 기능은 뺐어요.</p>

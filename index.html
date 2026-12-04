@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/style.css?v=20261204175258">
+  <link rel="stylesheet" href="css/style.css?v=20261204175837">
 </head>
 <body>
   <header class="top">
@@ -31,6 +31,7 @@
         </div>
         <div class="board-wrap">
           <div id="board"></div>
+          <div class="replay-note" id="view-note" hidden></div>
           <div class="replay-note" id="replay-note" hidden>▶ 상대의 응징 수순을 보여드려요 · 보드를 누르면 건너뛰기</div>
         </div>
       </div>
@@ -39,6 +40,8 @@
         <button class="btn" id="btn-undo">↩ 무르기</button>
         <button class="btn" id="btn-hint">💡 힌트</button>
         <button class="btn" id="btn-radar">📡 위협 레이더</button>
+        <span id="nav-ctrl" class="nav-ctrl"><button class="btn ghost" id="nav-first" title="처음 (Home)">⏮</button><button class="btn ghost" id="nav-prev" title="이전 수 (←)">◀</button><button class="btn ghost" id="nav-next" title="다음 수 (→)">▶</button><button class="btn ghost" id="nav-last" title="현재 (End)">⏭</button></span>
+        <button class="btn" id="btn-ana" title="지금 국면의 리체스 분석·오프닝 통계 보기">🔬 분석</button>
         <button class="btn" id="btn-best" title="최선의 수를 화살표로 보여줘요 (굵을수록 더 좋은 수)">🎯 추천 수</button>
         <button class="btn ghost" id="btn-flip" title="보드 뒤집기">⇅</button>
         <span id="review-ctrl" class="review-ctrl" hidden>
@@ -61,6 +64,10 @@
       </div>
       <div class="bubble info" id="bubble" title="누르면 음성 멈춤"><p>엔진을 준비하고 있어요…</p></div>
       <div class="actions" id="actions"></div>
+      <div class="ana" id="ana-panel" hidden>
+        <div class="ana-head"><b>🔬 분석</b><span class="muted small">지금 보고 있는 국면 기준</span><button class="toast-x dark" id="ana-close" title="닫기">✕</button></div>
+        <div id="ana-body"></div>
+      </div>
       <div class="lp" id="lichess-panel">
         <div class="lp-head"><b>♞ 리체스</b> <span id="lp-user"></span><span class="lp-ratings" id="lp-ratings"></span></div>
         <div class="lp-grid">
@@ -223,6 +230,6 @@
   </div>
   <div class="toasts" id="toasts"></div>
 
-  <script type="module" src="js/main.js?v=20261204175258"></script>
+  <script type="module" src="js/main.js?v=20261204175837"></script>
 </body>
 </html>
