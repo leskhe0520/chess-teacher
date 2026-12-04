@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204180758';
-import { Board } from './board.js?v=20261204180758';
-import { HybridEngine } from './engine.js?v=20261204180758';
-import * as lichess from './lichess.js?v=20261204180758';
-import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204180758';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204180758';
-import * as coach from './coach.js?v=20261204180758';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204180758';
-import { Voice } from './speech.js?v=20261204180758';
-import { settings, gameStore, stats } from './store.js?v=20261204180758';
-import { colorKo } from './korean.js?v=20261204180758';
+import { Chess } from './lib/chess.js?v=20261204180930';
+import { Board } from './board.js?v=20261204180930';
+import { HybridEngine } from './engine.js?v=20261204180930';
+import * as lichess from './lichess.js?v=20261204180930';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204180930';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204180930';
+import * as coach from './coach.js?v=20261204180930';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204180930';
+import { Voice } from './speech.js?v=20261204180930';
+import { settings, gameStore, stats } from './store.js?v=20261204180930';
+import { colorKo } from './korean.js?v=20261204180930';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1137,6 +1137,50 @@ function toggleRadar() {
 }
 
 // 무르기 대체: 내 마지막 수 직전 장면부터 리체스 AI 새 대국을 만든다 (기존 대국은 기권 처리)
+// 🧪 리체스 AI 무르기 자동 시험: 레벨 1 AI 대국을 만들어 한 수 두고 무르기를 요청해 본 뒤 대국을 취소한다
+async function testTakeback(out) {
+  const t = token();
+  const log = (m) => { out.textContent = m; };
+  if (isRemote() && !state.ended && !remoteOver()) { log('진행 중인 리체스 대국이 있어요. 끝낸 뒤에 시험해 주세요.'); return; }
+  log('① 시험용 AI 대국을 만드는 중…');
+  const g = await lichess.challengeAi(t, { level: 1, color: 'w' });
+  if (g.error) { log(`대국을 만들지 못했어요 (${g.status || g.error}).`); return; }
+  let moves = [];
+  let full = false;
+  let ok = false;
+  const waitFor = (pred, ms) => new Promise((res) => { const t0 = Date.now(); const iv = setInterval(() => { if (pred()) { clearInterval(iv); res(true); } else if (Date.now() - t0 > ms) { clearInterval(iv); res(false); } }, 150); });
+  let done = false;
+  let cur = null;
+  const open = () => {
+    cur = lichess.streamGame(t, g.id, (ev) => {
+      const s2 = ev.type === 'gameFull' ? ev.state : ev.type === 'gameState' ? ev : null;
+      if (ev.type === 'gameFull') full = true;
+      if (s2) moves = s2.moves ? s2.moves.trim().split(/\s+/) : [];
+    }, () => { if (!done) setTimeout(() => { if (!done) open(); }, 500); });
+  };
+  open();
+  const st = { close: () => { done = true; cur?.close(); } };
+  try {
+    if (!(await waitFor(() => full, 8000))) { log('대국 연결에 실패했어요.'); return; }
+    log('② e4를 두고 AI의 응수를 기다리는 중…');
+    await lichess.boardMove(t, g.id, 'e2e4');
+    if (!(await waitFor(() => moves.length >= 2, 15000))) { log('AI가 응수하지 않았어요.'); return; }
+    log('③ 무르기를 요청하는 중…');
+    const r = await lichess.boardTakeback(t, g.id);
+    ok = r.ok && (await waitFor(() => moves.length < 2, 8000));
+    settings.set({ takebackWorks: ok });
+    log(ok
+      ? '✅ 리체스 AI가 무르기를 받아줬어요! 대국 중 ↩ 무르기가 바로 돼요.'
+      : `❌ 리체스 AI가 무르기를 받아주지 않았어요 (응답 ${r.status}). 앞으로 ↩ 무르기는 그 장면부터 새 AI 대국을 만들어 이어가는 방식으로 바로 처리할게요.`);
+  } finally {
+    st.close();
+    // 시험 대국 정리: 2수 미만이면 취소(기록 안 남음), 아니면 기권
+    const a = await lichess.boardAbort(t, g.id);
+    if (!a.ok) await lichess.boardResign(t, g.id);
+    out.textContent += a.ok ? ' (시험 대국은 취소해서 기록에 남지 않아요)' : ' (시험 대국은 기권 처리했어요)';
+  }
+}
+
 async function undoByNewGame() {
   const c = new Chess(state.chess.fen());
   const hist = state.chess.history({ verbose: true });
@@ -1158,6 +1202,7 @@ async function undo() {
   if (isRemote()) {
     if (state.phase !== 'user' && !(isHuman() && state.phase === 'opp')) return;
     voice.stop();
+    if (isAi() && settings.get().takebackWorks === false && state.phase === 'user') return undoByNewGame();
     setThinking(true, isAi() ? '리체스 AI에게 무르기를 부탁하는 중…' : '상대에게 무르기를 요청하는 중… (상대가 수락해야 해요)');
     state.phase = 'thinking';
     const before = remoteUcis().length;
@@ -1520,6 +1565,10 @@ function wire() {
       readSettings();
       await lichess.startLogin();
     }
+  };
+  $('#btn-tb-test').onclick = async (e) => {
+    e.target.disabled = true;
+    try { await testTakeback($('#tb-test-out')); } finally { e.target.disabled = false; }
   };
   $('#btn-token-check').onclick = async () => {
     const t = $('#set-token').value.trim();
