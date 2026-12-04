@@ -1,7 +1,7 @@
 // 상황 요약기(Fact Extractor)
 // 보드와 엔진 결과에서 "100% 사실"만 뽑아낸다. 선생님(내장/AI)은 이 사실만 가지고 설명한다.
-import { Chess } from './lib/chess.js?v=20261204180930';
-import { VALUE } from './korean.js?v=20261204180930';
+import { Chess } from './lib/chess.js?v=20261204182041';
+import { VALUE } from './korean.js?v=20261204182041';
 
 const opp = (c) => (c === 'w' ? 'b' : 'w');
 
@@ -196,4 +196,28 @@ export function analyzeOpponentMove({ fenBefore, move, plyIndex }) {
   const myHanging = hangingPieces(chessAfter, me);
   const targets = targetsOf(chessAfter, move.to).filter((t) => t.type !== 'p' || myHanging.some((h) => h.square === t.square));
   return { features: feat, me, myHanging, targets, fork: feat.fork, moveType: move.piece, move };
+}
+
+// 이 수를 둔 뒤, 방금 움직인 기물이 다음 수에 노리는 것(위협). 상대가 아무것도 안 한다고 가정.
+export function threatAfter(fenAfter, me, movedTo) {
+  const parts = fenAfter.split(' ');
+  parts[1] = me;
+  parts[3] = '-';
+  let c;
+  try { c = new Chess(parts.join(' ')); } catch { return null; }
+  let best = null;
+  for (const m of c.moves({ verbose: true })) {
+    if (m.from !== movedTo) continue;
+    const t = new Chess(c.fen());
+    t.move({ from: m.from, to: m.to, promotion: m.promotion });
+    const mate = t.isCheckmate();
+    const check = t.inCheck();
+    let capV = m.captured ? VALUE[m.captured] : 0;
+    // 지켜지는 기물을 더 비싼 기물로 잡는 건 위협이 아님
+    if (capV && !check && !mate && c.isAttacked(m.to, me === 'w' ? 'b' : 'w') && capV <= VALUE[m.piece]) capV = 0;
+    if (!mate && !check && !capV) continue;
+    const score = (mate ? 1000 : 0) + (check ? 5 : 0) + capV * 10;
+    if (!best || score > best.score) best = { san: m.san, captured: m.captured || null, check, mate, score, move: m };
+  }
+  return best;
 }

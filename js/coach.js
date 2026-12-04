@@ -1,5 +1,5 @@
 // 내장 선생님: 상황 요약기의 사실만 가지고 친절한 설명을 만든다.
-import { j, pk, at, pick, moveNoun, moveIf, PIECE_KO, VALUE } from './korean.js?v=20261204180930';
+import { j, pk, at, pick, moveNoun, moveIf, PIECE_KO, VALUE } from './korean.js?v=20261204182041';
 
 // [룩, 퀸] -> '룩과 퀸을'
 function listObj(targets) {
@@ -211,3 +211,49 @@ export const GREETING = [
 export const CLS_LABEL = {
   best: '최선', excellent: '좋음', good: '좋음', inaccuracy: '아쉬움', mistake: '실수', blunder: '큰 실수',
 };
+
+// ── 🎯 추천 수 해설: 왜 이 수가 1·2·3순위인지 ──
+// f: analyzeUserMove 결과(그 후보 수를 뒀다고 가정), rank: 0(초록)·1(파랑)·2(주황), dropFromBest: 최선 대비 승률 차이(%p)
+const RANK_NAME = ['최선', '두 번째', '세 번째'];
+export function explainCandidate(f, rank, dropFromBest, bestF = null) {
+  const lines = [];
+  const reasons = goodReasons(f);
+  // 이 수가 하는 일
+  if (reasons.length) lines.push(...reasons);
+  else if (f.savedPiece) lines.push(`공격받던 ${j(at(f.savedPiece.type, f.savedPiece.square), '을')} 지켜요.`);
+  else lines.push('눈에 띄는 전술은 없지만, 국면을 안정적으로 유지하는 수예요.');
+  // 이 수가 다음에 노리는 것
+  const th = f.threat;
+  if (th) {
+    const what = th.mate ? '체크메이트' : th.captured && th.check ? `체크하면서 상대 ${j(pk(th.captured), '을')} 잡는 것` : th.captured ? `상대 ${j(pk(th.captured), '을')} 잡는 것` : '체크';
+    lines.push(`다음 수에 ${th.san} 수로 ${what}${what.endsWith('것') ? '을' : '를'} 노려요.`);
+  }
+  // 공격받는 기물을 그냥 두는 수라면, 왜 괜찮은지
+  const left = f.leftHanging?.[0];
+  if (left && Math.round(dropFromBest) <= 3) {
+    lines.push(th
+      ? `${j(at(left.type, left.square), '은')} 아직 공격받고 있지만 괜찮아요. 상대가 그걸 잡으면 ${th.san} 수로 반격할 수 있어서, 엔진은 이 수가 더 낫다고 봐요.`
+      : `${j(at(left.type, left.square), '은')} 아직 공격받고 있지만, 엔진 계산으로는 상대가 잡아도 손해가 크지 않아요.`);
+  }
+  // 순위 이유
+  if (rank === 0) {
+    lines.push(`엔진이 본 가장 좋은 수예요. 이 수를 두면 내 승률이 약 ${pct(f.winAfter)}%예요.`);
+  } else {
+    const d = Math.max(0, Math.round(dropFromBest));
+    lines.push(d <= 1
+      ? `초록 수와 거의 같은 수준이에요 (승률 약 ${pct(f.winAfter)}%). 취향대로 골라도 돼요.`
+      : `초록 수보다 승률이 약 ${d}%p 낮아서 ${RANK_NAME[rank]}예요 (승률 약 ${pct(f.winAfter)}%).`);
+    // 초록 수에는 있고 이 수에는 없는 장점 / 이 수의 약점
+    const weak = mistakeCause(f);
+    if (weak && d > 1) lines.push(`아쉬운 점: ${weak}`);
+    if (bestF) {
+      const bestGood = goodReasons(bestF);
+      const mine = new Set(reasons);
+      const extra = bestGood.filter((x) => !mine.has(x));
+      if (extra.length && d > 1) lines.push(`초록 수는 여기에 더해 — ${extra[0]}`);
+      else if (bestF.savedPiece && !f.savedPiece && d > 1) lines.push(`초록 수는 공격받던 ${j(at(bestF.savedPiece.type, bestF.savedPiece.square), '을')} 지키지만 이 수는 그대로 둬요.`);
+    }
+  }
+  lines.push(...cautionNotes(f));
+  return lines;
+}

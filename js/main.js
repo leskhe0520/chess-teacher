@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204180930';
-import { Board } from './board.js?v=20261204180930';
-import { HybridEngine } from './engine.js?v=20261204180930';
-import * as lichess from './lichess.js?v=20261204180930';
-import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204180930';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204180930';
-import * as coach from './coach.js?v=20261204180930';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204180930';
-import { Voice } from './speech.js?v=20261204180930';
-import { settings, gameStore, stats } from './store.js?v=20261204180930';
-import { colorKo } from './korean.js?v=20261204180930';
+import { Chess } from './lib/chess.js?v=20261204182041';
+import { Board } from './board.js?v=20261204182041';
+import { HybridEngine } from './engine.js?v=20261204182041';
+import * as lichess from './lichess.js?v=20261204182041';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204182041';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204182041';
+import * as coach from './coach.js?v=20261204182041';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204182041';
+import { Voice } from './speech.js?v=20261204182041';
+import { settings, gameStore, stats } from './store.js?v=20261204182041';
+import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204182041';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -701,6 +701,7 @@ async function handleUserMove(from, to, dragged) {
   }
   state.phase = 'thinking';
   bestToken++;
+  hideBestExplain();
   voice.stop();
   state.hintStage = 0;
   board.clearAnnotations();
@@ -1038,6 +1039,7 @@ async function navTo(i) {
   }
   state.view = i;
   bestToken++;
+  hideBestExplain();
   const m = moves[i - 1] || null;
   await board.setPosition(fens[i], i === prev + 1 ? m : null, i === prev + 1 ? 220 : 0);
   board.setLastMove(m);
@@ -1093,6 +1095,7 @@ const BEST_STYLE = [['green', 24], ['blue', 15], ['orange', 9]];
 let bestToken = 0;
 async function showBest() {
   const tok = ++bestToken;
+  hideBestExplain();
   if (!settings.get().showBest || isHuman() || state.phase !== 'user' || state.view != null) return;
   const fen = state.chess.fen();
   let a;
@@ -1102,14 +1105,59 @@ async function showBest() {
   if (!lines.length) return;
   const bestW = winPct(lines[0], state.userColor);
   const arrows = [];
+  const picks = [];
   lines.slice(0, 3).forEach((l, i) => {
     if (i > 0 && bestW - winPct(l, state.userColor) > 15) return; // 많이 나쁜 수는 추천하지 않음
     const u = l.pv[0];
     const [color, w] = BEST_STYLE[i];
     arrows.push([u.slice(0, 2), u.slice(2, 4), color, w]);
+    picks.push({ l, i, color });
   });
-  board.setArrows(arrows.reverse()); // 굵은 화살표가 맨 위에 오도록
+  board.setArrows([...arrows].reverse()); // 굵은 화살표가 맨 위에 오도록
+  renderBestExplain(fen, a, picks);
 }
+
+// 추천 수마다 '왜 이 순위인지' 해설
+const BEST_DOT = { green: '🟢', blue: '🔵', orange: '🟠' };
+const BEST_RANK = ['최선', '2순위', '3순위'];
+function renderBestExplain(fen, a, picks) {
+  const box = $('#best-panel');
+  const ply = state.chess.history().length;
+  const facts = picks.map(({ l }) => {
+    const m = uciToMove(fen, l.pv[0]);
+    if (!m) return null;
+    const after = { lines: [{ ...l, pv: l.pv.slice(1) }] }; // 이 수를 둔 뒤의 예상 수순
+    const f = analyzeUserMove({ fenBefore: fen, move: m, before: a, after, plyIndex: ply, mode: settings.get().strictness });
+    f.threat = threatAfter(f.features.afterFen, m.color, m.to);
+    return f;
+  });
+  const bestW = facts[0]?.winAfter ?? 50;
+  const sanLine = (pv) => { const c = new Chess(fen); const out = []; for (const u of pv.slice(0, 5)) { try { out.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch { break; } } return out.join(' '); };
+  const rows = picks.map(({ l, i, color }, k) => {
+    const f = facts[k];
+    if (!f) return '';
+    const lines = coach.explainCandidate(f, i, bestW - f.winAfter, facts[0]);
+    return `<div class="bx-row ${color}" data-bx="${k}">
+      <div class="bx-head">${BEST_DOT[color]} <b>${BEST_RANK[i]}: ${esc(f.move.san)}</b> <span class="muted small">${esc(moveNounKo(f.move))} · 승률 ${Math.round(f.winAfter)}%</span></div>
+      <ul>${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      <div class="muted small">예상 수순: ${esc(sanLine(l.pv))}</div></div>`;
+  }).join('');
+  box.innerHTML = `<div class="bx-title"><b>🎯 추천 수 해설</b><button class="btn small" id="bx-say">🔊 듣기</button></div>${rows}`;
+  box.hidden = false;
+  // 줄에 마우스를 올리면 그 화살표만 강조
+  box.querySelectorAll('[data-bx]').forEach((row) => {
+    row.onmouseenter = () => { const p = picks[+row.dataset.bx]; const u = p.l.pv[0]; board.setArrows([[u.slice(0, 2), u.slice(2, 4), p.color, 24]]); };
+    row.onmouseleave = () => board.setArrows(picks.map((p) => [p.l.pv[0].slice(0, 2), p.l.pv[0].slice(2, 4), p.color, BEST_STYLE[p.i][1]]).reverse());
+  });
+  $('#bx-say').onclick = () => {
+    const speech = picks.map(({ i }, k) => (facts[k] ? [`${BEST_RANK[i]}, ${moveNounKo(facts[k].move)}.`, ...coach.explainCandidate(facts[k], i, bestW - facts[k].winAfter, facts[0])] : [])).flat();
+    const was = settings.get().textOnly;
+    settings.set({ textOnly: false });
+    voice.speak(speech);
+    settings.set({ textOnly: was });
+  };
+}
+function hideBestExplain() { const b = $('#best-panel'); if (b) { b.hidden = true; b.innerHTML = ''; } }
 function toggleBest() {
   if (isHuman()) return;
   const on = !settings.get().showBest;
@@ -1119,7 +1167,7 @@ function toggleBest() {
   if (on) {
     say(['추천 수를 화살표로 보여드릴게요.', '초록(가장 굵게)이 최선, 파랑이 두 번째, 주황(가장 얇게)이 세 번째로 좋은 수예요. 먼저 스스로 생각해 보고 확인하는 습관이 좋아요!'], { kind: 'info', label: '추천 수' });
     showBest();
-  } else if (state.phase === 'user') board.setArrows([]);
+  } else { hideBestExplain(); if (state.phase === 'user') board.setArrows([]); }
 }
 
 function toggleRadar() {
@@ -1660,4 +1708,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // 테스트/디버그용
-window.__ct = { state, board, analyse, lichess, startHumanGame, remote, startReview, rv };
+window.__ct = { state, board, analyse, lichess, startHumanGame, remote, startReview, rv, showBest, Chess };
