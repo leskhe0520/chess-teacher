@@ -155,13 +155,14 @@ export class Board {
 
   renderArrows() {
     const center = (sq) => { const { c, r } = this.xy(sq); return [c * 100 + 50, r * 100 + 50]; };
-    this.arrowG.innerHTML = this.arrows.map(([from, to, color = 'green']) => {
+    this.arrowG.innerHTML = this.arrows.map(([from, to, color = 'green', width]) => {
       const [x1, y1] = center(from);
       const [x2, y2] = center(to);
       const len = Math.hypot(x2 - x1, y2 - y1);
       const ex = x2 - ((x2 - x1) / len) * 32;
       const ey = y2 - ((y2 - y1) / len) * 32;
-      return `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" class="arrow ${color}" marker-end="url(#ah-${color})"/>`;
+      const st = width ? ` style="stroke-width:${width}"` : '';
+      return `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" class="arrow ${color}"${st} marker-end="url(#ah-${color})"/>`;
     }).join('');
   }
 

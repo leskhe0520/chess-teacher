@@ -263,3 +263,4 @@ pre.desc { background: #f4f1ea; color: var(--ink); }
 .rv-mv { cursor: pointer; border-radius: 4px; padding: 0 3px; }
 .rv-mv.cur { background: var(--accent); color: #fff; }
 .vw-moves { white-space: normal; word-break: keep-all; }
+#btn-best.on { background: #e6f4ec; border-color: var(--green); color: var(--accent); }

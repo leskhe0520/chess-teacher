@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204175055';
-import { Board } from './board.js?v=20261204175055';
-import { HybridEngine } from './engine.js?v=20261204175055';
-import * as lichess from './lichess.js?v=20261204175055';
-import { initHub, openHub, loadChallenges } from './hub.js?v=20261204175055';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204175055';
-import * as coach from './coach.js?v=20261204175055';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204175055';
-import { Voice } from './speech.js?v=20261204175055';
-import { settings, gameStore, stats } from './store.js?v=20261204175055';
-import { colorKo } from './korean.js?v=20261204175055';
+import { Chess } from './lib/chess.js?v=20261204175258';
+import { Board } from './board.js?v=20261204175258';
+import { HybridEngine } from './engine.js?v=20261204175258';
+import * as lichess from './lichess.js?v=20261204175258';
+import { initHub, openHub, loadChallenges } from './hub.js?v=20261204175258';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204175258';
+import * as coach from './coach.js?v=20261204175258';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204175258';
+import { Voice } from './speech.js?v=20261204175258';
+import { settings, gameStore, stats } from './store.js?v=20261204175258';
+import { colorKo } from './korean.js?v=20261204175258';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -465,7 +465,7 @@ function continueFromReview() {
   levelLabel();
   setActions([]);
   say(['좋아요, 이 국면부터 제가 상대가 되어 이어서 둬 볼게요.', '아까와 다른 수를 시도해 보세요!'], { kind: 'info', label: '이어 두기' });
-  if (c.turn() === state.userColor) { state.phase = 'user'; updateButtons(); refreshEval(); }
+  if (c.turn() === state.userColor) { state.phase = 'user'; updateButtons(); refreshEval(); showBest(); }
   else { updateButtons(); opponentTurn(); }
 }
 
@@ -574,7 +574,7 @@ function updateButtons() {
   const p = state.phase;
   const reviewing = p === 'reviewing';
   $('#review-ctrl').hidden = !reviewing;
-  for (const id of ['#btn-new', '#btn-undo', '#btn-hint', '#btn-radar']) $(id).hidden = reviewing;
+  for (const id of ['#btn-new', '#btn-undo', '#btn-hint', '#btn-radar', '#btn-best']) $(id).hidden = reviewing;
   if (reviewing) { $('#human-ctrl').hidden = true; $('#chat').hidden = true; $('#clocks').hidden = true; return; }
   $('#btn-new').hidden = false;
   $('#btn-undo').hidden = false;
@@ -584,6 +584,7 @@ function updateButtons() {
   const h = isHuman() && p !== 'over';
   $('#btn-hint').hidden = h;
   $('#btn-radar').hidden = h;
+  $('#btn-best').hidden = h;
   $('#human-ctrl').hidden = !isHuman() || p === 'over';
   $('#chat').hidden = !isHuman();
   $('#clocks').hidden = !isHuman();
@@ -638,6 +639,7 @@ async function handleUserMove(from, to, dragged) {
     if (!promotion) { board.render(); return; }
   }
   state.phase = 'thinking';
+  bestToken++;
   voice.stop();
   state.hintStage = 0;
   board.clearAnnotations();
@@ -778,6 +780,7 @@ function retry() {
   saveGame();
   setActions([]);
   updateButtons();
+  showBest();
   say(['좋아요, 다시 생각해 봐요.', '어떤 기물이 공격받고 있는지, 상대가 무엇을 노리는지 먼저 살펴보세요. 막히면 힌트 버튼을 눌러도 돼요.'], { kind: 'info' });
   refreshEval();
 }
@@ -862,6 +865,7 @@ async function opponentTurn() {
 
   state.phase = 'user';
   updateButtons();
+  showBest();
   // 사용자가 생각하는 동안 미리 분석
   analyse(state.chess.fen(), 1).then((a) => {
     if (state.phase === 'user' || state.phase === 'thinking') updateEval(winPct(a.lines[0], state.userColor));
@@ -942,6 +946,40 @@ async function hint() {
   say(h.lines, { kind: 'hint', label: state.hintStage === 1 ? '힌트 1' : '힌트 2' });
 }
 
+// ── 🎯 추천 수 화살표: 좋은 수일수록 굵게 (최대 3개) ──
+const BEST_STYLE = [['green', 24], ['blue', 15], ['orange', 9]];
+let bestToken = 0;
+async function showBest() {
+  const tok = ++bestToken;
+  if (!settings.get().showBest || isHuman() || state.phase !== 'user') return;
+  const fen = state.chess.fen();
+  let a;
+  try { a = await analyse(fen, 3); } catch { return; }
+  if (tok !== bestToken || state.phase !== 'user' || state.chess.fen() !== fen || !settings.get().showBest) return;
+  const lines = (a.lines || []).filter((l) => l.pv?.length);
+  if (!lines.length) return;
+  const bestW = winPct(lines[0], state.userColor);
+  const arrows = [];
+  lines.slice(0, 3).forEach((l, i) => {
+    if (i > 0 && bestW - winPct(l, state.userColor) > 15) return; // 많이 나쁜 수는 추천하지 않음
+    const u = l.pv[0];
+    const [color, w] = BEST_STYLE[i];
+    arrows.push([u.slice(0, 2), u.slice(2, 4), color, w]);
+  });
+  board.setArrows(arrows.reverse()); // 굵은 화살표가 맨 위에 오도록
+}
+function toggleBest() {
+  if (isHuman()) return;
+  const on = !settings.get().showBest;
+  settings.set({ showBest: on });
+  $('#btn-best').classList.toggle('on', on);
+  bestToken++;
+  if (on) {
+    say(['추천 수를 화살표로 보여드릴게요.', '초록(가장 굵게)이 최선, 파랑이 두 번째, 주황(가장 얇게)이 세 번째로 좋은 수예요. 먼저 스스로 생각해 보고 확인하는 습관이 좋아요!'], { kind: 'info', label: '추천 수' });
+    showBest();
+  } else if (state.phase === 'user') board.setArrows([]);
+}
+
 function toggleRadar() {
   if (isHuman()) return;
   state.radar = !state.radar;
@@ -1005,6 +1043,7 @@ async function undo() {
   updateButtons();
   say(['한 수 물렀어요. 천천히 다시 생각해 봐요.'], { kind: 'info' });
   refreshEval();
+  showBest();
 }
 
 // ── 새 게임 ──
@@ -1067,7 +1106,7 @@ function startGame(color, level, intro = [], opts = {}) {
   levelLabel();
   say([...intro, isAi() ? `리체스 AI 레벨 ${state.aiLevel}과 실제 대국을 시작해요. 이 게임은 리체스 기록에 남아요.` : `새 게임이에요. 당신은 ${colorKo(color)}이고, 상대는 ${LEVELS[level].name} 레벨이에요.`, color === 'w' ? '먼저 두세요. 중앙을 차지하는 수로 시작해 볼까요?' : '상대가 먼저 둬요. 상대의 첫 수를 잘 보세요.'], { kind: 'info' });
   if (color === 'b') opponentTurn();
-  else { state.phase = 'user'; updateButtons(); analyse(state.chess.fen(), 1); }
+  else { state.phase = 'user'; updateButtons(); analyse(state.chess.fen(), 1); showBest(); }
 }
 
 function restoreGame(g) {
@@ -1124,6 +1163,7 @@ function restoreGame(g) {
   if (state.chess.turn() === state.userColor) {
     state.phase = 'user'; updateButtons();
     analyse(state.chess.fen(), 1).then((a) => updateEval(winPct(a.lines[0], state.userColor)));
+    showBest();
   } else opponentTurn();
 }
 
@@ -1211,6 +1251,8 @@ function wire() {
   $('#btn-hint').onclick = hint;
   $('#btn-undo').onclick = undo;
   $('#btn-radar').onclick = toggleRadar;
+  $('#btn-best').onclick = toggleBest;
+  $('#btn-best').classList.toggle('on', !!settings.get().showBest);
   $('#btn-settings').onclick = openSettings;
   $('#btn-mute').onclick = () => {
     const t = !settings.get().textOnly;

@@ -1,8 +1,8 @@
 // 리체스 센터: 리체스 API 기능을 한곳에 모은 화면
 // 탭: 내 정보 · 대국·도전 · 퍼즐 · 기록·복기 · TV·중계 · 사람 · 대회·팀 · 스터디 · 분석 · API 탐색기
-import { Chess } from './lib/chess.js?v=20261204175055';
-import { Board } from './board.js?v=20261204175055';
-import * as L from './lichess.js?v=20261204175055';
+import { Chess } from './lib/chess.js?v=20261204175258';
+import { Board } from './board.js?v=20261204175258';
+import * as L from './lichess.js?v=20261204175258';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -1094,7 +1094,7 @@ function tabAnalysis() {
 let EP = null;
 async function tabApi() {
   const box = setMain('<h3>API 탐색기</h3><p class="muted">불러오는 중…</p>');
-  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204175055')).default;
+  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204175258')).default;
   const tags = [...new Set(EP.map((e) => e.tagKo))];
   box.innerHTML = `<h3>API 탐색기 <span class="muted small">리체스 공식 API ${EP.length}개 전부</span></h3>
     <p class="note">리체스 API의 모든 기능을 볼 수 있어요. 🔒 표시는 이 앱이 요청하지 않은 권한이 필요해서 실행할 수 없는 기능이에요. 바꾸는 요청(POST·DELETE 등)은 실행 전에 한 번 더 확인해요. 봇 계정 전환(되돌릴 수 없음)과 운영자 전용 기능은 뺐어요.</p>
