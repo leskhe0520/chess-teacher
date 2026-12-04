@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204183514';
-import { Board } from './board.js?v=20261204183514';
-import { HybridEngine } from './engine.js?v=20261204183514';
-import * as lichess from './lichess.js?v=20261204183514';
-import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204183514';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204183514';
-import * as coach from './coach.js?v=20261204183514';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204183514';
-import { Voice } from './speech.js?v=20261204183514';
-import { settings, gameStore, stats } from './store.js?v=20261204183514';
-import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204183514';
+import { Chess } from './lib/chess.js?v=20261204183811';
+import { Board } from './board.js?v=20261204183811';
+import { HybridEngine } from './engine.js?v=20261204183811';
+import * as lichess from './lichess.js?v=20261204183811';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204183811';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204183811';
+import * as coach from './coach.js?v=20261204183811';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204183811';
+import { Voice } from './speech.js?v=20261204183811';
+import { settings, gameStore, stats } from './store.js?v=20261204183811';
+import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204183811';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

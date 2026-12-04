@@ -1,6 +1,6 @@
 // Stockfish(UCI) 래퍼 — 싱글 스레드 WASM (GitHub Pages에서 SharedArrayBuffer 불필요)
 // transport: { send(cmd), onLine(cb) } — 브라우저는 Web Worker, 테스트는 Node 모듈을 넣는다.
-import * as lichess from './lichess.js?v=20261204183514';
+import * as lichess from './lichess.js?v=20261204183811';
 
 export class Engine {
   constructor(transport) {

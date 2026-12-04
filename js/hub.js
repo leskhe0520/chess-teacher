@@ -1,8 +1,8 @@
 // 리체스 센터: 리체스 API 기능을 한곳에 모은 화면
 // 탭: 내 정보 · 대국·도전 · 퍼즐 · 기록·복기 · TV·중계 · 사람 · 대회·팀 · 스터디 · 분석 · API 탐색기
-import { Chess } from './lib/chess.js?v=20261204183514';
-import { Board } from './board.js?v=20261204183514';
-import * as L from './lichess.js?v=20261204183514';
+import { Chess } from './lib/chess.js?v=20261204183811';
+import { Board } from './board.js?v=20261204183811';
+import * as L from './lichess.js?v=20261204183811';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -229,7 +229,7 @@ class Viewer {
     this.board.setOrientation(color);
     this.go(this.fens.length - 1);
     $('#vw-title', this.root).innerHTML = `🧩 퍼즐 #${esc(p.id)} · 레이팅 ${p.rating || '?'}${p.themes ? `<div class="muted small">${esc(p.themes.map((t) => THEMES.find((x) => x[0] === t)?.[1] || t).join(', '))}</div>` : ''}`;
-    this.setStatus(`${color === 'w' ? '백' : '흑'} 차례예요. 가장 좋은 수를 찾아보세요!`);
+    this.setStatus(`${color === 'w' ? '백' : '흑'} 차례예요. 가장 좋은 수를 찾아 <b>이 보드에서 말을 클릭하거나 끌어서</b> 두세요!`);
     this.setActions([['💡 정답 보기', () => this.revealPuzzle()]]);
   }
   puzzleTurn() { const p = this.puzzle; return p && !p.done && this.idx === this.fens.length - 1 && this.chessAt().turn() === p.color; }
@@ -617,9 +617,17 @@ async function tabPuzzle() {
   };
   $('#pz-open', box).onclick = async () => { const r = await L.api(`/api/puzzle/${$('#pz-id', box).value.trim()}`); r.ok ? play(r.data, null) : ctx.toast(`⚠️ ${r.error}`); };
 
-  L.api('/api/puzzle/dashboard/30').then((r) => {
+  (async () => {
+    // 최근 30일에 푼 퍼즐이 없으면 리체스가 404를 돌려줌 → 90일로 한 번 더
+    let r = await L.api('/api/puzzle/dashboard/30');
+    let days = 30;
+    if (r.status === 404) { r = await L.api('/api/puzzle/dashboard/90'); days = 90; }
+    return { r, days };
+  })().then(({ r, days }) => {
     const b = $('#pz-dash', box);
+    if (r.status === 404) { b.innerHTML = '<p class="muted">최근 90일 동안 푼 퍼즐이 없어서 대시보드가 비어 있어요. 퍼즐을 몇 개 풀면 약점 주제가 여기 나와요.</p>'; return; }
     if (!r.ok) return fail(b, r);
+    if (days !== 30) b.previousElementSibling && (b.previousElementSibling.textContent = `퍼즐 대시보드 (최근 ${days}일)`);
     const g = r.data?.global || {};
     const th = Object.entries(r.data?.themes || {}).map(([k, v]) => ({ k, ...v.results, name: v.theme })).sort((a, b) => a.performance - b.performance);
     b.innerHTML = `<div class="card small">전체 ${g.nb || 0}개 · 성공 ${g.firstWins || 0} · 실패 ${(g.nb || 0) - (g.firstWins || 0) - (g.replayWins || 0)} · 퍼포먼스 ${g.performance || '-'}</div>
@@ -1104,7 +1112,7 @@ function tabAnalysis() {
 let EP = null;
 async function tabApi() {
   const box = setMain('<h3>API 탐색기</h3><p class="muted">불러오는 중…</p>');
-  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204183514')).default;
+  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204183811')).default;
   const tags = [...new Set(EP.map((e) => e.tagKo))];
   box.innerHTML = `<h3>API 탐색기 <span class="muted small">리체스 공식 API ${EP.length}개 전부</span></h3>
     <p class="note">리체스 API의 모든 기능을 볼 수 있어요. 🔒 표시는 이 앱이 요청하지 않은 권한이 필요해서 실행할 수 없는 기능이에요. 바꾸는 요청(POST·DELETE 등)은 실행 전에 한 번 더 확인해요. 봇 계정 전환(되돌릴 수 없음)과 운영자 전용 기능은 뺐어요.</p>
