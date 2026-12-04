@@ -3,7 +3,7 @@
 //  · 엔드게임 테이블베이스: 기물 7개 이하는 완벽한 정답 (토큰 불필요)
 //  · 오프닝 탐색기(explorer): 실제 사람들이 둔 수 (리체스 토큰 필요, 무료)
 // 리체스 규칙: 한 번에 요청 하나씩, 429를 받으면 1분 쉬기.
-import { Chess } from './lib/chess.js';
+import { Chess } from './lib/chess.js?v=20261204172857';
 
 const API = 'https://lichess.org/api/cloud-eval';
 const TB = 'https://tablebase.lichess.ovh/standard';
@@ -340,6 +340,7 @@ export async function api(path, { method = 'GET', query, form, json, text, host,
     const ct = r.headers.get('content-type') || '';
     if (ct.includes('ndjson')) data = raw.split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return l; } });
     else if (ct.includes('json')) { try { data = JSON.parse(raw); } catch {} }
+    if (data == null && raw && /^\s*[{[]/.test(raw)) { try { data = JSON.parse(raw); } catch {} }
     if (r.status === 429) pausedUntil = Date.now() + 61000;
     const error = r.ok ? null : (data?.error || (typeof data === 'object' && data ? JSON.stringify(data) : '') || `HTTP ${r.status}`);
     return { ok: r.ok, status: r.status, data, text: raw, error, contentType: ct };

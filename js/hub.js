@@ -1,8 +1,8 @@
 // 리체스 센터: 리체스 API 기능을 한곳에 모은 화면
 // 탭: 내 정보 · 대국·도전 · 퍼즐 · 기록·복기 · TV·중계 · 사람 · 대회·팀 · 스터디 · 분석 · API 탐색기
-import { Chess } from './lib/chess.js';
-import { Board } from './board.js';
-import * as L from './lichess.js';
+import { Chess } from './lib/chess.js?v=20261204172857';
+import { Board } from './board.js?v=20261204172857';
+import * as L from './lichess.js?v=20261204172857';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -383,7 +383,7 @@ async function tabMe() {
   const prof = $('#me-prof', box);
   busy(prof);
   const r = await L.api('/api/account');
-  if (!r.ok) return fail(prof, r);
+  if (!r.ok || !r.data) return fail(prof, r);
   const a = r.data;
   prof.innerHTML = `<div class="card"><div class="big">${a.title ? `<span class="title">${esc(a.title)}</span> ` : ''}${esc(a.username)}</div>
     <div class="muted">가입 ${fmtDay(a.createdAt)} · 총 ${a.count?.all ?? 0}판 (승 ${a.count?.win ?? 0} · 패 ${a.count?.loss ?? 0} · 무 ${a.count?.draw ?? 0}) · ${ext(a.url, '내 리체스 프로필 ↗')}</div>
@@ -436,7 +436,7 @@ async function tabMe() {
 }
 
 function ratingChart(hist) {
-  const series = hist.filter((h) => h.points?.length > 1);
+  const series = arr(hist).filter((h) => h.points?.length > 1);
   if (!series.length) return '<p class="muted">레이팅 기록이 아직 없어요.</p>';
   const W = 560, H = 160;
   const all = series.flatMap((s) => s.points.map((p) => ({ t: Date.UTC(p[0], p[1], p[2]), r: p[3] })));
@@ -450,6 +450,7 @@ function ratingChart(hist) {
 }
 
 function activityHtml(acts) {
+  acts = arr(acts);
   if (!acts.length) return '<p class="muted">최근 활동이 없어요.</p>';
   return acts.slice(0, 7).map((a) => {
     const bits = [];
@@ -596,8 +597,8 @@ async function tabPuzzle() {
   L.api('/api/puzzle/dashboard/30').then((r) => {
     const b = $('#pz-dash', box);
     if (!r.ok) return fail(b, r);
-    const g = r.data.global || {};
-    const th = Object.entries(r.data.themes || {}).map(([k, v]) => ({ k, ...v.results, name: v.theme })).sort((a, b) => a.performance - b.performance);
+    const g = r.data?.global || {};
+    const th = Object.entries(r.data?.themes || {}).map(([k, v]) => ({ k, ...v.results, name: v.theme })).sort((a, b) => a.performance - b.performance);
     b.innerHTML = `<div class="card small">전체 ${g.nb || 0}개 · 성공 ${g.firstWins || 0} · 실패 ${(g.nb || 0) - (g.firstWins || 0) - (g.replayWins || 0)} · 퍼포먼스 ${g.performance || '-'}</div>
       ${th.length ? `<table class="tbl"><tr><th>주제</th><th>푼 수</th><th>성공률</th><th>퍼포먼스</th></tr>${th.slice(0, 12).map((t) => `<tr><td>${esc(THEMES.find((x) => x[0] === t.k)?.[1] || t.name || t.k)}</td><td>${t.nb}</td><td>${t.nb ? Math.round((t.firstWins / t.nb) * 100) : 0}%</td><td>${t.performance}</td></tr>`).join('')}</table><p class="muted small">퍼포먼스가 낮은 주제가 약점이에요. 위에서 그 주제를 골라 연습해 보세요.</p>` : ''}`;
   });
@@ -618,7 +619,7 @@ async function tabPuzzle() {
   L.api(`/api/storm/dashboard/${ctx.me()}`, { query: { days: 30 } }).then((r) => {
     const b = $('#pz-storm', box);
     if (!r.ok) return fail(b, r);
-    const h = r.data.high || {};
+    const h = r.data?.high || {};
     b.innerHTML = `<div class="card small">최고 기록 — 전체 ${h.allTime ?? 0} · 이번 달 ${h.month ?? 0} · 이번 주 ${h.week ?? 0} · 오늘 ${h.day ?? 0} · ${ext(`${LO}/storm`, '스톰 하러 가기 ↗')}</div>`;
   });
 }
@@ -691,13 +692,13 @@ async function tabWatch() {
   L.api('/api/tv/channels').then((r) => {
     const b = $('#w-tv', box);
     if (!r.ok) return fail(b, r);
-    b.innerHTML = `<div class="chips">${Object.entries(r.data).map(([k, c]) => `<button class="chip btn small" data-ch="${esc(k)}">📺 ${esc(PERF_KO[k[0].toLowerCase() + k.slice(1)] || k)} · ${esc(c.user?.name)} (${c.rating})</button>`).join('')}</div>`;
+    b.innerHTML = `<div class="chips">${Object.entries(r.data || {}).map(([k, c]) => `<button class="chip btn small" data-ch="${esc(k)}">📺 ${esc(PERF_KO[k[0].toLowerCase() + k.slice(1)] || k)} · ${esc(c.user?.name)} (${c.rating})</button>`).join('')}</div>`;
     b.querySelectorAll('[data-ch]').forEach((x) => (x.onclick = () => watchTv(x.dataset.ch)));
   });
   L.api('/api/broadcast/top').then((r) => {
     const b = $('#w-bc', box);
     if (!r.ok) return fail(b, r);
-    const items = [...(r.data.active || []).map((x) => ({ ...x, live: true })), ...(r.data.upcoming || []), ...((r.data.past?.currentPageResults) || []).slice(0, 10)];
+    const items = [...(r.data?.active || []).map((x) => ({ ...x, live: true })), ...(r.data?.upcoming || []), ...((r.data?.past?.currentPageResults) || []).slice(0, 10)];
     b.innerHTML = items.map((x) => `<div class="row-item">${x.live ? '🔴 ' : ''}<b>${esc(x.tour?.name)}</b> <span class="muted small">${esc(x.round?.name || '')} ${x.round?.startsAt ? fmtDate(x.round.startsAt) : ''}</span> <button class="btn small" data-tour="${esc(x.tour?.id)}">경기 보기</button></div>`).join('') || '<p class="muted">중계가 없어요.</p>';
     b.querySelectorAll('[data-tour]').forEach((x) => (x.onclick = () => openTour(x.dataset.tour)));
   });
@@ -921,7 +922,7 @@ async function tabEvents() {
     if (!r.ok) return fail(b, r);
     const row = (t, st) => `<div class="row-item">${st === 'started' ? '🔴' : st === 'created' ? '⏳' : '✔'} <b>${esc(t.fullName)}</b> <span class="muted small">${t.clock ? `${t.clock.limit / 60}+${t.clock.increment}` : ''} · ${t.minutes}분 · ${t.nbPlayers}명 · ${fmtDate(t.startsAt)}</span>
       <button class="btn small" data-arena="${t.id}">자세히</button></div>`;
-    b.innerHTML = [...(r.data.started || []).map((t) => row(t, 'started')), ...(r.data.created || []).slice(0, 15).map((t) => row(t, 'created')), ...(r.data.finished || []).slice(0, 5).map((t) => row(t, 'finished'))].join('');
+    b.innerHTML = [...(r.data?.started || []).map((t) => row(t, 'started')), ...(r.data?.created || []).slice(0, 15).map((t) => row(t, 'created')), ...(r.data?.finished || []).slice(0, 5).map((t) => row(t, 'finished'))].join('');
     b.querySelectorAll('[data-arena]').forEach((x) => (x.onclick = () => showArena(x.dataset.arena)));
   });
   $('#sw-go', box).onclick = async () => {
@@ -940,7 +941,7 @@ async function tabEvents() {
   L.api('/api/simul').then((r) => {
     const b = $('#ev-simul', box);
     if (!r.ok) return fail(b, r);
-    const list = [...(r.data.started || []).map((s) => ({ ...s, st: '🔴 진행 중' })), ...(r.data.created || []).map((s) => ({ ...s, st: '⏳ 모집 중' })), ...(r.data.pending || []).map((s) => ({ ...s, st: '내 동시대국' }))];
+    const list = [...(r.data?.started || []).map((s) => ({ ...s, st: '🔴 진행 중' })), ...(r.data?.created || []).map((s) => ({ ...s, st: '⏳ 모집 중' })), ...(r.data?.pending || []).map((s) => ({ ...s, st: '내 동시대국' }))];
     b.innerHTML = list.map((s) => `<div class="row-item">${s.st} · <b>${esc(s.fullName || s.name)}</b> · 호스트 ${userLink(s.host?.name)} (${s.host?.rating || ''}) · ${s.nbPairings || s.nbApplicants || 0}명 ${ext(`${LO}/simul/${s.id}`)}</div>`).join('') || '<p class="muted">열린 동시대국이 없어요.</p>';
   });
   L.api(`/api/team/of/${ctx.me()}`).then((r) => {
@@ -949,7 +950,7 @@ async function tabEvents() {
     b.innerHTML = arr(r.data).map((x) => `<div class="row-item">👥 <a href="#" data-team="${esc(x.id)}">${esc(x.name)}</a> · ${x.nbMembers}명</div>`).join('') || '<p class="muted">가입한 팀이 없어요.</p>';
     bindTeams(b);
   });
-  const showTeams = (r) => { const o = $('#tm-out', box); if (!r.ok) return fail(o, r); o.innerHTML = (r.data.currentPageResults || []).map((x) => `<div class="row-item">👥 <a href="#" data-team="${esc(x.id)}">${esc(x.name)}</a> · ${x.nbMembers}명</div>`).join('') || '<p class="muted">결과가 없어요.</p>'; bindTeams(o); };
+  const showTeams = (r) => { const o = $('#tm-out', box); if (!r.ok) return fail(o, r); o.innerHTML = (r.data?.currentPageResults || []).map((x) => `<div class="row-item">👥 <a href="#" data-team="${esc(x.id)}">${esc(x.name)}</a> · ${x.nbMembers}명</div>`).join('') || '<p class="muted">결과가 없어요.</p>'; bindTeams(o); };
   $('#tm-go', box).onclick = async () => showTeams(await L.api('/api/team/search', { query: { text: $('#tm-q', box).value.trim() } }));
   $('#tm-pop', box).onclick = async () => showTeams(await L.api('/api/team/all'));
   if (can('team:read')) L.api('/team/updates').then((r) => {
@@ -1080,7 +1081,7 @@ function tabAnalysis() {
 let EP = null;
 async function tabApi() {
   const box = setMain('<h3>API 탐색기</h3><p class="muted">불러오는 중…</p>');
-  if (!EP) EP = (await import('./lichess-endpoints.js')).default;
+  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204172857')).default;
   const tags = [...new Set(EP.map((e) => e.tagKo))];
   box.innerHTML = `<h3>API 탐색기 <span class="muted small">리체스 공식 API ${EP.length}개 전부</span></h3>
     <p class="note">리체스 API의 모든 기능을 볼 수 있어요. 🔒 표시는 이 앱이 요청하지 않은 권한이 필요해서 실행할 수 없는 기능이에요. 바꾸는 요청(POST·DELETE 등)은 실행 전에 한 번 더 확인해요. 봇 계정 전환(되돌릴 수 없음)과 운영자 전용 기능은 뺐어요.</p>

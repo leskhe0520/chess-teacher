@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js';
-import { Board } from './board.js';
-import { HybridEngine } from './engine.js';
-import * as lichess from './lichess.js';
-import { initHub, openHub, loadChallenges } from './hub.js';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js';
-import * as coach from './coach.js';
-import { pickOpponentMove, LEVELS } from './opponent.js';
-import { Voice } from './speech.js';
-import { settings, gameStore, stats } from './store.js';
-import { colorKo } from './korean.js';
+import { Chess } from './lib/chess.js?v=20261204172857';
+import { Board } from './board.js?v=20261204172857';
+import { HybridEngine } from './engine.js?v=20261204172857';
+import * as lichess from './lichess.js?v=20261204172857';
+import { initHub, openHub, loadChallenges } from './hub.js?v=20261204172857';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204172857';
+import * as coach from './coach.js?v=20261204172857';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204172857';
+import { Voice } from './speech.js?v=20261204172857';
+import { settings, gameStore, stats } from './store.js?v=20261204172857';
+import { colorKo } from './korean.js?v=20261204172857';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1228,7 +1228,15 @@ async function main() {
 main();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 새 버전이 배포되면 새 서비스워커가 자리를 잡는 순간 한 번 새로고침해서 예전 파일과 섞이지 않게 함
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    reloaded = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
 }
 
 // 테스트/디버그용

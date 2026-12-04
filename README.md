@@ -49,6 +49,12 @@
 3단계: Gemini 무료 API + 지식 창고
 4단계: 로컬 AI(Ollama) · Maia
 
+## 배포 전에
+```
+python tools/stamp.py
+```
+모든 JS·CSS 주소에 같은 버전 번호를 붙여서, 브라우저가 예전 파일과 새 파일을 섞어 쓰지 않게 해요.
+
 ## 로컬에서 실행
 ```
 python -m http.server 8000
