@@ -14,7 +14,9 @@ const DEFAULTS = {
     showPunish: true,      // 응징 수순 애니메이션
     engineMode: 'lichess', // 'lichess' 리체스 우선 | 'local' 내 컴퓨터만
     lichessToken: '',      // 오프닝 탐색기용 리체스 개인 토큰(권한 없음)
-    useBook: true,         // 상대가 오프닝에서 같은 실력대 사람들이 둔 수를 따라 둠
+    useBook: true,
+    lichessUser: '',       // 로그인한 리체스 아이디
+    autoImport: true,      // 끝난 게임을 리체스로 가져오기         // 상대가 오프닝에서 같은 실력대 사람들이 둔 수를 따라 둠
   },
   game: null,              // { userColor, level, moves:[uci] }
   stats: { games: 0, wins: 0, losses: 0, draws: 0, mistakes: {}, radarUses: 0, hintUses: 0, retries: 0 },

@@ -166,3 +166,128 @@ export async function checkToken(token) {
   if (r.error) return 'invalid';
   return 'ok';
 }
+
+// ═════════════════ 계정 연동 ═════════════════
+// 리체스 OAuth(PKCE): 앱 등록 없이 로그인 가능. board:play 권한은 리체스 AI 대국용.
+const ORIGIN = 'https://lichess.org';
+const CLIENT_ID = 'chess-teacher-leskhe0520';
+const PKCE_KEY = 'chessTeacher.pkce';
+
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+export async function startLogin() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const stateStr = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  const redirect = location.origin + location.pathname;
+  localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state: stateStr, redirect }));
+  const q = new URLSearchParams({
+    response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirect,
+    code_challenge_method: 'S256', code_challenge: challenge, scope: 'board:play', state: stateStr,
+  });
+  location.href = `${ORIGIN}/oauth?${q}`;
+}
+
+// 로그인 후 돌아왔을 때 호출. 반환: null(해당 없음) | { token, username } | { error }
+export async function finishLogin() {
+  const q = new URLSearchParams(location.search);
+  const code = q.get('code');
+  const err = q.get('error');
+  if (!code && !err) return null;
+  history.replaceState(null, '', location.pathname);
+  if (err) return { error: err === 'access_denied' ? '로그인을 취소했어요.' : '로그인에 실패했어요.' };
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(PKCE_KEY) || 'null'); } catch {}
+  localStorage.removeItem(PKCE_KEY);
+  if (!saved || saved.state !== q.get('state')) return { error: '로그인 확인값이 맞지 않아요. 다시 시도해 주세요.' };
+  try {
+    const r = await fetch(`${ORIGIN}/api/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: saved.verifier, redirect_uri: saved.redirect, client_id: CLIENT_ID }),
+    });
+    const j = await r.json();
+    if (!j.access_token) return { error: '토큰을 받지 못했어요.' };
+    const me = await account(j.access_token);
+    return { token: j.access_token, username: me?.username || '' };
+  } catch {
+    return { error: '리체스에 연결하지 못했어요.' };
+  }
+}
+
+export async function account(token) {
+  try {
+    const r = await fetch(`${ORIGIN}/api/account`, { headers: { Authorization: `Bearer ${token}` } });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+export async function logout(token) {
+  try { await fetch(`${ORIGIN}/api/token`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); } catch {}
+}
+
+// 직접 보내는 요청(대국용, 줄 세우지 않음)
+async function call(path, token, { method = 'POST', form } = {}) {
+  try {
+    const r = await fetch(ORIGIN + path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
+      body: form ? new URLSearchParams(form) : undefined,
+    });
+    let json = null;
+    try { json = await r.json(); } catch {}
+    return { ok: r.ok, status: r.status, json };
+  } catch {
+    return { ok: false, status: 0, json: null };
+  }
+}
+
+// ── 끝난 게임 가져오기(import) ──
+export async function importGame(token, pgn) {
+  const r = await call('/api/import', token, { form: { pgn } });
+  if (!r.ok || !r.json?.id) return null;
+  return { id: r.json.id, url: r.json.url || `${ORIGIN}/${r.json.id}` };
+}
+
+// ── 리체스 AI 대국 ──
+export async function challengeAi(token, { level, color }) {
+  const r = await call('/api/challenge/ai', token, { form: { level: String(level), color: color === 'w' ? 'white' : 'black', variant: 'standard' } });
+  if (!r.ok || !r.json?.id) return { error: r.status === 401 || r.status === 403 ? 'auth' : 'fail', status: r.status, detail: r.json };
+  return { id: r.json.id };
+}
+export const boardMove = (token, id, uci) => call(`/api/board/game/${id}/move/${uci}`, token);
+export const boardTakeback = (token, id) => call(`/api/board/game/${id}/takeback/yes`, token);
+export const boardResign = (token, id) => call(`/api/board/game/${id}/resign`, token);
+export const boardAbort = (token, id) => call(`/api/board/game/${id}/abort`, token);
+
+// 대국 실시간 스트림(NDJSON). onEvent(json) 호출, 반환값 close()
+export function streamGame(token, id, onEvent, onEnd = () => {}) {
+  const ctl = new AbortController();
+  (async () => {
+    try {
+      const r = await fetch(`${ORIGIN}/api/board/game/stream/${id}`, { headers: { Authorization: `Bearer ${token}` }, signal: ctl.signal });
+      if (!r.ok) { onEnd({ status: r.status }); return; }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          try { onEvent(JSON.parse(line)); } catch {}
+        }
+      }
+      onEnd({ status: 200 });
+    } catch (e) {
+      if (e.name !== 'AbortError') onEnd({ status: 0 });
+    }
+  })();
+  return { close: () => ctl.abort() };
+}
+
+export const gameUrl = (id) => `${ORIGIN}/${id}`;
