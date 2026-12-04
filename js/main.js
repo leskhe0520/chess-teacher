@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204182319';
-import { Board } from './board.js?v=20261204182319';
-import { HybridEngine } from './engine.js?v=20261204182319';
-import * as lichess from './lichess.js?v=20261204182319';
-import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204182319';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204182319';
-import * as coach from './coach.js?v=20261204182319';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204182319';
-import { Voice } from './speech.js?v=20261204182319';
-import { settings, gameStore, stats } from './store.js?v=20261204182319';
-import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204182319';
+import { Chess } from './lib/chess.js?v=20261204183514';
+import { Board } from './board.js?v=20261204183514';
+import { HybridEngine } from './engine.js?v=20261204183514';
+import * as lichess from './lichess.js?v=20261204183514';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204183514';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204183514';
+import * as coach from './coach.js?v=20261204183514';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204183514';
+import { Voice } from './speech.js?v=20261204183514';
+import { settings, gameStore, stats } from './store.js?v=20261204183514';
+import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204183514';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -930,6 +930,7 @@ async function opponentTurn() {
   state.phase = 'user';
   updateButtons();
   showBest();
+  if (settings.get().oppAnalysis !== false) explainOppMove(fenBefore, mv, plyIndex, oc);
   // 사용자가 생각하는 동안 미리 분석
   analyse(state.chess.fen(), 1).then((a) => {
     if (state.phase === 'user' || state.phase === 'thinking') updateEval(winPct(a.lines[0], state.userColor));
@@ -943,6 +944,30 @@ const REMOTE_END = {
   aborted: () => ['게임이 취소됐어요.'],
   draw: () => ['무승부로 끝났어요.'],
 };
+// 상대 수 분석: 좋은 수였는지, 무엇을 했고 무엇을 노리는지
+async function explainOppMove(fenBefore, mv, plyIndex, oc) {
+  const fenAfter = state.chess.fen();
+  let before, after;
+  try {
+    before = await analyse(fenBefore, 1);
+    after = await analyse(fenAfter, 1);
+  } catch { return; }
+  if (state.chess.fen() !== fenAfter || state.phase !== 'user') return; // 그새 내가 수를 뒀으면 생략
+  const f = analyzeUserMove({ fenBefore, move: mv, before, after, plyIndex, mode: settings.get().strictness });
+  f.threat = threatAfter(fenAfter, mv.color, mv.to);
+  state.tags[plyIndex] = f.cls;
+  renderMoves(true);
+  saveGame();
+  const lines = coach.commentOppAnalysis(f);
+  const warn = oc?.warn ? oc.lines : [];
+  const bad = ['mistake', 'blunder'].includes(f.cls);
+  say([`상대 수 ${mv.san}`, ...lines, ...warn], { kind: bad ? 'hint' : warn.length ? 'warn' : 'info', label: `상대 수 · ${coach.CLS_LABEL[f.cls] || ''}`, interrupt: false });
+  if (f.threat && !f.features.mate) {
+    const t = f.threat.move;
+    board.setArrows([...board.arrows.filter((a) => a[2] !== 'red'), [t.from, t.to, 'red', 12]]);
+  }
+}
+
 async function endGame() {
   if (state.ended) return;
   state.ended = true;
@@ -1115,7 +1140,7 @@ async function showBest() {
     arrows.push([u.slice(0, 2), u.slice(2, 4), color, w]);
     picks.push({ l, i, color });
   });
-  board.setArrows([...arrows].reverse()); // 굵은 화살표가 맨 위에 오도록
+  board.setArrows([...board.arrows.filter((x) => x[2] === 'red'), ...[...arrows].reverse()]); // 상대 위협(빨강)은 유지, 굵은 화살표가 맨 위
   renderBestExplain(fen, a, picks);
 }
 
@@ -1453,6 +1478,7 @@ function openSettings() {
   $('#set-evalbar').checked = s.showEvalBar;
   $('#set-checkwarn').checked = s.checkWarn;
   $('#set-punish').checked = s.showPunish;
+  $('#set-oppana').checked = s.oppAnalysis !== false;
   $('#set-enginemode').value = s.engineMode;
   $('#set-token').value = s.lichessToken;
   $('#set-autoimport').checked = s.autoImport;
@@ -1478,6 +1504,7 @@ function readSettings() {
     showEvalBar: $('#set-evalbar').checked,
     checkWarn: $('#set-checkwarn').checked,
     showPunish: $('#set-punish').checked,
+    oppAnalysis: $('#set-oppana').checked,
     engineMode: $('#set-enginemode').value,
     useBook: $('#set-usebook').checked,
     autoImport: $('#set-autoimport').checked,

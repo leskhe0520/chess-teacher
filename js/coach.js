@@ -1,5 +1,5 @@
 // 내장 선생님: 상황 요약기의 사실만 가지고 친절한 설명을 만든다.
-import { j, pk, at, pick, moveNoun, moveIf, PIECE_KO, VALUE } from './korean.js?v=20261204182319';
+import { j, pk, at, pick, moveNoun, moveIf, PIECE_KO, VALUE } from './korean.js?v=20261204183514';
 
 // [룩, 퀸] -> '룩과 퀸을'
 function listObj(targets) {
@@ -255,5 +255,45 @@ export function explainCandidate(f, rank, dropFromBest, bestF = null) {
     }
   }
   lines.push(...cautionNotes(f));
+  return lines;
+}
+
+// ── 상대 수 분석: 상대 수가 좋은지/나쁜지, 무엇을 했고 무엇을 노리는지 ──
+// f: analyzeUserMove를 상대 수에 적용한 결과(f.me = 상대 색), f.threat: 상대가 다음에 노리는 것
+export function commentOppAnalysis(f) {
+  const lines = [];
+  const ft = f.features;
+  const myBefore = 100 - f.winBefore;
+  const myAfter = 100 - f.winAfter;
+  // 상대 수가 한 일
+  if (ft.mate) lines.push('상대가 체크메이트했어요.');
+  else {
+    if (ft.fork.length >= 2) lines.push(`포크예요! 상대 ${j(pk(f.moveType), '이')} 내 ${listObj(ft.fork)} 동시에 노려요.`);
+    if (ft.capture) lines.push(`상대가 내 ${j(pk(ft.capture), '을')} 잡았어요.`);
+    if (f.savedPiece) lines.push(`상대가 공격받던 ${j(at(f.savedPiece.type, f.savedPiece.square), '을')} 피했어요.`);
+    if (ft.castle) lines.push('상대가 캐슬링으로 킹을 안전한 곳에 숨겼어요.');
+    if (ft.development) lines.push(`상대가 ${j(pk(f.moveType), '을')} 전개했어요.`);
+    if (ft.centerPawn) lines.push('상대가 중앙 폰을 전진시켜 가운데를 차지했어요.');
+    if (ft.check) lines.push('상대가 체크했어요! 먼저 킹을 지켜야 해요.');
+    if (ft.promotion) lines.push(`상대 폰이 ${j(pk(ft.promotion), '로')} 승급했어요.`);
+    if (ft.earlyQueen) lines.push('상대가 퀸을 일찍 꺼냈어요. 퀸을 공격하면서 내 기물을 전개할 기회예요.');
+  }
+  // 상대가 노리는 것
+  const th = f.threat;
+  if (th && !ft.mate) {
+    const what = th.mate ? '체크메이트' : th.captured && th.check ? `체크하면서 내 ${j(pk(th.captured), '을')} 잡는 것` : th.captured ? `내 ${j(pk(th.captured), '을')} 잡는 것` : '체크';
+    lines.push(`상대는 다음에 ${th.san} 수로 ${what}${what.endsWith('것') ? '을' : '를'} 노려요.`);
+  }
+  // 수의 질
+  const d = Math.round(myAfter - myBefore);
+  if (['mistake', 'blunder'].includes(f.cls)) {
+    lines.push(`상대가 ${f.cls === 'blunder' ? '큰 실수' : '실수'}를 했어요! 내 승률이 ${Math.round(myBefore)}%에서 ${Math.round(myAfter)}%로 올랐어요.`);
+    if (f.missed?.freeCapture || f.newlyHanging?.length || f.movedHanging) lines.push('공짜로 잡을 수 있는 기물이 있는지 살펴보세요. 막히면 💡 힌트를 눌러요.');
+    else lines.push('지금 좋은 기회가 있어요. 찾아보세요! 막히면 💡 힌트를 눌러요.');
+  } else if (f.cls === 'inaccuracy') {
+    lines.push(`상대가 조금 아쉬운 수를 뒀어요 (내 승률 ${d > 0 ? '+' : ''}${d}%p).`);
+  } else {
+    lines.push(f.cls === 'best' ? '상대가 정확한 수를 뒀어요. 방심하지 말아요.' : '상대가 괜찮은 수를 뒀어요.');
+  }
   return lines;
 }

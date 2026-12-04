@@ -12,6 +12,7 @@ const DEFAULTS = {
     showEvalBar: true,
     checkWarn: true,       // 3초 점검 경고
     showPunish: true,      // 응징 수순 애니메이션
+    oppAnalysis: true,     // 상대 수 분석 설명
     engineMode: 'lichess', // 'lichess' 리체스 우선 | 'local' 내 컴퓨터만
     lichessToken: '',      // 오프닝 탐색기용 리체스 개인 토큰(권한 없음)
     useBook: true,
