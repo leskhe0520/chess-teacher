@@ -1,8 +1,8 @@
 // 리체스 센터: 리체스 API 기능을 한곳에 모은 화면
 // 탭: 내 정보 · 대국·도전 · 퍼즐 · 기록·복기 · TV·중계 · 사람 · 대회·팀 · 스터디 · 분석 · API 탐색기
-import { Chess } from './lib/chess.js?v=20261204183811';
-import { Board } from './board.js?v=20261204183811';
-import * as L from './lichess.js?v=20261204183811';
+import { Chess } from './lib/chess.js?v=20261204185143';
+import { Board } from './board.js?v=20261204185143';
+import * as L from './lichess.js?v=20261204185143';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -24,7 +24,7 @@ const THEMES = [
 ];
 const STATUS_KO = { mate: '체크메이트', resign: '기권', stalemate: '스테일메이트', timeout: '접속 끊김', draw: '무승부', outoftime: '시간 초과', aborted: '취소', started: '진행 중', created: '시작 전', noStart: '시작 안 함', cheat: '부정행위', variantEnd: '변형 규칙 종료', unknownFinish: '종료' };
 
-let ctx = { onReview: () => false, can: () => false, me: () => '', onPlayGame: () => {}, getMainPgn: () => '', getMainFen: () => '', toast: () => {} };
+let ctx = { onPuzzles: () => {}, onReview: () => false, can: () => false, me: () => '', onPlayGame: () => {}, getMainPgn: () => '', getMainFen: () => '', toast: () => {} };
 let viewer;
 let current = null; // 현재 탭 정리 함수
 const streams = new Set();
@@ -360,6 +360,7 @@ export function openHub(tab = 'me', arg) {
 
 function openTab(k, arg) {
   closeStreams();
+  puzzleSession++;
   $('#hub-nav').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === k));
   const t = TABS.find((x) => x[0] === k);
   main().scrollTop = 0;
@@ -584,37 +585,76 @@ async function tabPuzzle() {
       <button class="btn primary" id="pz-daily">📅 오늘의 퍼즐</button>
       <select id="pz-theme">${THEMES.map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
       <select id="pz-diff"><option value="easiest">아주 쉬움</option><option value="easier">쉬움</option><option value="normal" selected>보통</option><option value="harder">어려움</option><option value="hardest">아주 어려움</option></select>
-      <button class="btn primary" id="pz-next">🧩 새 퍼즐</button>
+      <button class="btn primary" id="pz-next">🧩 다른 퍼즐</button>
     </div>
+    <div class="form"><button class="btn primary big" id="pz-main">🧩 메인 보드에서 퍼즐 풀기 (선생님과 함께)</button></div>
+    <p class="note">아니면 여기 오른쪽 보드에서 바로 풀어도 돼요. 말을 클릭하거나 끌어서 풀면, 맞힐 때마다 다음 퍼즐이 자동으로 나와요. 주제·난이도를 바꾸면 그에 맞는 퍼즐로 바뀌어요.</p>
     <div class="form"><input id="pz-id" placeholder="퍼즐 ID"><button class="btn" id="pz-open">ID로 열기</button></div>
-    <p class="muted small">'새 퍼즐'로 푼 결과는 내 리체스 퍼즐 레이팅에 반영돼요.</p>
+    <p class="muted small">주제별로 풀린 퍼즐 결과는 내 리체스 퍼즐 레이팅에 반영돼요. (오늘의 퍼즐·다시 보기는 연습용)</p>
     <h4>퍼즐 대시보드 (최근 30일)</h4><div id="pz-dash"></div>
     <h4>틀렸던 퍼즐 다시 풀기</h4><div id="pz-replay"></div>
     <h4>최근 퍼즐 기록</h4><div id="pz-act"></div>
     <h4>퍼즐 스톰 기록</h4><div id="pz-storm"></div>`);
+  // 퍼즐 연속 풀기: 들어오면 바로 한 문제, 맞히면 자동으로 다음 문제
+  const pzTok = ++puzzleSession;
+  const alive = () => pzTok === puzzleSession && $('#dlg-hub').open;
+  let streak = 0, solved = 0, tried = 0;
+  const score = () => `<span class="muted small">이번에 ${tried}문제 중 ${solved}개 정답 · 연속 ${streak}개</span>`;
   const play = (j, angle) => {
     if (!j?.puzzle) return ctx.toast('퍼즐을 불러오지 못했어요.');
     viewer.startPuzzle({ ...j.puzzle, pgn: j.game.pgn }, {
       onDone: async (win) => {
-        if (!angle) return;
-        const r = await L.api(`/api/puzzle/batch/${angle}`, { method: 'POST', json: { solutions: [{ id: j.puzzle.id, win, rated: true }] } });
-        if (r.ok) {
+        tried++;
+        if (win && !viewer.puzzle?.failed) { solved++; streak++; } else streak = 0;
+        let ratingTxt = '';
+        if (angle) {
+          const r = await L.api(`/api/puzzle/batch/${angle}`, { method: 'POST', json: { solutions: [{ id: j.puzzle.id, win, rated: true }] } });
           const g = r.data?.glicko;
           const rd = r.data?.rounds?.[0];
-          viewer.setStatus(`${win ? '<span class="good">🎉 정답!</span>' : '<span class="bad">아쉬워요.</span>'} ${rd?.ratingDiff != null ? `퍼즐 레이팅 ${rd.ratingDiff >= 0 ? '+' : ''}${rd.ratingDiff}` : ''}${g ? ` → ${Math.round(g.rating)}` : ''}`);
+          if (r.ok) ratingTxt = `${rd?.ratingDiff != null ? ` 퍼즐 레이팅 ${rd.ratingDiff >= 0 ? '+' : ''}${rd.ratingDiff}` : ''}${g ? ` → ${Math.round(g.rating)}` : ''}`;
         }
-        viewer.setActions([['🧩 다음 퍼즐', () => $('#pz-next')?.click()], ['↗ 리체스', () => window.open(`${LO}/training/${j.puzzle.id}`, '_blank')]]);
+        if (!alive()) return;
+        viewer.setActions([['🧩 다음 퍼즐 ▶', () => nextPuzzle()], ['↗ 리체스에서 보기', () => window.open(`${LO}/training/${j.puzzle.id}`, '_blank')]]);
+        if (win) {
+          // 맞히면 2초 뒤 자동으로 다음 문제
+          viewer.setStatus(`<span class="good">🎉 정답!</span>${ratingTxt} · 2초 뒤 다음 퍼즐… <a href="#" id="pz-stop">멈추기</a><br>${score()}`);
+          const id = j.puzzle.id;
+          const timer = setTimeout(() => { if (alive() && viewer.puzzle?.id === id) nextPuzzle(); }, 2000);
+          $('#pz-stop')?.addEventListener('click', (e) => { e.preventDefault(); clearTimeout(timer); viewer.setStatus(`<span class="good">🎉 정답!</span>${ratingTxt} · 멈췄어요. '다음 퍼즐 ▶'을 누르면 이어서 풀어요.<br>${score()}`); });
+        } else {
+          viewer.setStatus(`<span class="bad">이번엔 놓쳤어요.</span>${ratingTxt} ◀ ▶로 정답 수순을 살펴본 뒤 '다음 퍼즐 ▶'을 눌러요.<br>${score()}`);
+        }
       },
     });
   };
-  $('#pz-daily', box).onclick = async () => { const r = await L.api('/api/puzzle/daily'); r.ok ? play(r.data, null) : ctx.toast(`⚠️ ${r.error}`); };
-  $('#pz-next', box).onclick = async () => {
-    const angle = $('#pz-theme', box)?.value || 'mix';
-    const r = await L.api(`/api/puzzle/batch/${angle}`, { query: { nb: 1, difficulty: $('#pz-diff', box)?.value } });
-    const p = r.data?.puzzles?.[0];
-    if (r.ok && p) play(p, angle);
-    else { const r2 = await L.api('/api/puzzle/next', { query: { angle, difficulty: $('#pz-diff', box)?.value } }); r2.ok ? play(r2.data, null) : ctx.toast(`⚠️ ${r2.error || r.error}`); }
+  // 문제를 한 번에 여러 개 받아 두고 하나씩 꺼냄
+  let queue = [], qKey = '';
+  const nextPuzzle = async () => {
+    if (!alive()) return;
+    const angle = $('#pz-theme')?.value || 'mix';
+    const diff = $('#pz-diff')?.value || 'normal';
+    const key = `${angle}|${diff}`;
+    if (key !== qKey) { queue = []; qKey = key; }
+    if (!queue.length) {
+      viewer.setStatus?.('다음 퍼즐을 불러오는 중…');
+      const r = await L.api(`/api/puzzle/batch/${angle}`, { query: { nb: 10, difficulty: diff } });
+      queue = r.ok ? (r.data?.puzzles || []) : [];
+      if (!queue.length) {
+        const r2 = await L.api('/api/puzzle/next', { query: { angle, difficulty: diff } });
+        if (!alive()) return;
+        return r2.ok ? play(r2.data, null) : ctx.toast(`⚠️ 퍼즐을 불러오지 못했어요: ${r2.error || r.error}`);
+      }
+    }
+    if (!alive()) return;
+    play(queue.shift(), angle);
   };
+  $('#pz-main', box).onclick = () => { puzzleSession++; viewer.hide(); $('#dlg-hub').close(); ctx.onPuzzles(); };
+  $('#pz-daily', box).onclick = async () => { const r = await L.api('/api/puzzle/daily'); r.ok ? play(r.data, null) : ctx.toast(`⚠️ ${r.error}`); };
+  $('#pz-next', box).onclick = () => nextPuzzle();
+  // 주제·난이도를 바꾸면 바로 새 문제
+  $('#pz-theme', box).onchange = () => nextPuzzle();
+  $('#pz-diff', box).onchange = () => nextPuzzle();
+  nextPuzzle(); // 퍼즐 탭을 열면 바로 시작
   $('#pz-open', box).onclick = async () => { const r = await L.api(`/api/puzzle/${$('#pz-id', box).value.trim()}`); r.ok ? play(r.data, null) : ctx.toast(`⚠️ ${r.error}`); };
 
   (async () => {
@@ -1110,9 +1150,10 @@ function tabAnalysis() {
 
 // ── 🛠 API 탐색기: 리체스 공식 API 전체 ──
 let EP = null;
+let puzzleSession = 0;
 async function tabApi() {
   const box = setMain('<h3>API 탐색기</h3><p class="muted">불러오는 중…</p>');
-  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204183811')).default;
+  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204185143')).default;
   const tags = [...new Set(EP.map((e) => e.tagKo))];
   box.innerHTML = `<h3>API 탐색기 <span class="muted small">리체스 공식 API ${EP.length}개 전부</span></h3>
     <p class="note">리체스 API의 모든 기능을 볼 수 있어요. 🔒 표시는 이 앱이 요청하지 않은 권한이 필요해서 실행할 수 없는 기능이에요. 바꾸는 요청(POST·DELETE 등)은 실행 전에 한 번 더 확인해요. 봇 계정 전환(되돌릴 수 없음)과 운영자 전용 기능은 뺐어요.</p>

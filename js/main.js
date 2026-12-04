@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204183811';
-import { Board } from './board.js?v=20261204183811';
-import { HybridEngine } from './engine.js?v=20261204183811';
-import * as lichess from './lichess.js?v=20261204183811';
-import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204183811';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204183811';
-import * as coach from './coach.js?v=20261204183811';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204183811';
-import { Voice } from './speech.js?v=20261204183811';
-import { settings, gameStore, stats } from './store.js?v=20261204183811';
-import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204183811';
+import { Chess } from './lib/chess.js?v=20261204185143';
+import { Board } from './board.js?v=20261204185143';
+import { HybridEngine } from './engine.js?v=20261204185143';
+import * as lichess from './lichess.js?v=20261204185143';
+import { initHub, openHub, loadChallenges, renderAnalysis } from './hub.js?v=20261204185143';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces, threatAfter } from './facts.js?v=20261204185143';
+import * as coach from './coach.js?v=20261204185143';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204185143';
+import { Voice } from './speech.js?v=20261204185143';
+import { settings, gameStore, stats } from './store.js?v=20261204185143';
+import { colorKo, moveNoun as moveNounKo } from './korean.js?v=20261204185143';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -465,6 +465,194 @@ function reviewCurrentGame() {
   startReview({ fens, moves, userColor: state.userColor, title: '방금 둔 게임' });
 }
 
+// ═════════════ 🧩 메인 보드 퍼즐 ═════════════
+// 들어오면 바로 한 문제, 맞히면 2초 뒤 다음 문제. 주제별 퍼즐 결과는 리체스 퍼즐 레이팅에 반영.
+const PZ_THEMES = [
+  ['mix', '골고루'], ['mateIn1', '1수 메이트'], ['mateIn2', '2수 메이트'], ['mateIn3', '3수 메이트'], ['fork', '포크'], ['pin', '핀'],
+  ['skewer', '스큐어'], ['hangingPiece', '공짜 기물'], ['discoveredAttack', '디스커버드 어택'], ['backRankMate', '백랭크 메이트'],
+  ['sacrifice', '희생'], ['trappedPiece', '갇힌 기물'], ['opening', '오프닝'], ['middlegame', '미들게임'], ['endgame', '엔드게임'],
+  ['short', '짧은 퍼즐'], ['long', '긴 퍼즐'], ['defensiveMove', '수비 수'], ['quietMove', '조용한 수'],
+];
+const PZ_THEME_KO = Object.fromEntries([...PZ_THEMES, ['crushing', '압도'], ['advantage', '우세 만들기'], ['equality', '동점 만들기'], ['deflection', '굴절'], ['attraction', '유인'], ['promotion', '승진'], ['doubleCheck', '더블 체크'], ['kingsideAttack', '킹사이드 공격'], ['exposedKing', '드러난 킹'], ['smotheredMate', '스머더드 메이트'], ['intermezzo', '중간 수'], ['zugzwang', '추크추방'], ['queenEndgame', '퀸 엔드게임'], ['rookEndgame', '룩 엔드게임'], ['pawnEndgame', '폰 엔드게임'], ['mate', '메이트'], ['oneMove', '한 수'], ['veryLong', '아주 긴 퍼즐'], ['discoveredCheck', '디스커버드 체크'], ['attackingF2F7', 'f2/f7 공격'], ['xRayAttack', 'X-레이'], ['clearance', '길 비키기'], ['interference', '차단'], ['capturingDefender', '수비수 잡기']]);
+const pz = { cur: null, queue: [], key: '', token: 0, tried: 0, solved: 0, streak: 0, timer: null };
+
+function startPuzzles() {
+  if (isHuman() && !state.ended && !remoteOver()) { toast('사람과 대국 중에는 퍼즐을 풀 수 없어요.'); return; }
+  if (['opp', 'thinking', 'review'].includes(state.phase)) { toast('지금 대국에서 수를 마무리한 뒤에 퍼즐을 열어 주세요.'); return; }
+  if (state.phase === 'puzzle') return;
+  if (isRemote() && !state.ended) { closeRemote(); } // 진행 중인 AI 대국은 퍼즐을 마치면 다시 이어서 둬요
+  if (rv.on) { rv.on = false; rv.token++; }
+  state.animToken++;
+  voice.stop();
+  bestToken++;
+  hideBestExplain();
+  $('#ana-panel').hidden = true;
+  state.view = null;
+  $('#view-note').hidden = true;
+  setActions([]);
+  state.phase = 'puzzle';
+  $('#evalbar').hidden = true;
+  $('#pz-theme').value = settings.get().pzTheme || 'mix';
+  $('#pz-diff').value = settings.get().pzDiff || 'normal';
+  updateButtons();
+  nextPuzzle();
+}
+
+async function nextPuzzle() {
+  if (state.phase !== 'puzzle') return;
+  clearTimeout(pz.timer);
+  const tok = ++pz.token;
+  const angle = $('#pz-theme').value || 'mix';
+  const diff = $('#pz-diff').value || 'normal';
+  const key = `${angle}|${diff}`;
+  if (key !== pz.key) { pz.queue = []; pz.key = key; }
+  if (!pz.queue.length) {
+    setThinking(true, '퍼즐을 가져오는 중…');
+    const r = await lichess.api(`/api/puzzle/batch/${angle}`, { query: { nb: 10, difficulty: diff } });
+    setThinking(false);
+    if (tok !== pz.token || state.phase !== 'puzzle') return;
+    pz.queue = r.ok ? (r.data?.puzzles || []) : [];
+    if (!pz.queue.length) { say([`퍼즐을 가져오지 못했어요. ${r.error || ''}`, '잠시 뒤 다시 눌러 주세요.'], { kind: 'warn', label: '퍼즐' }); return; }
+  }
+  loadPuzzle(pz.queue.shift(), angle);
+}
+
+function loadPuzzle(j, angle) {
+  const p = j.puzzle;
+  let c;
+  try { c = p.fen ? new Chess(p.fen) : null; } catch { c = null; }
+  let last = null;
+  if (!c) {
+    const g = new Chess();
+    try { g.loadPgn(j.game.pgn); } catch {}
+    const h = g.history({ verbose: true });
+    last = h[h.length - 1] || null;
+    c = new Chess(g.fen());
+  } else if (p.lastMove) {
+    last = { from: p.lastMove.slice(0, 2), to: p.lastMove.slice(2, 4), san: String(j.game?.pgn || '').trim().split(/\s+/).pop() };
+  }
+  const color = c.turn();
+  pz.cur = { ...p, angle, color, step: 0, failed: false, done: false, revealed: 0, wrong: 0, startFen: c.fen() };
+  state.chess = c;
+  state.userColor = color;
+  state.tags = {};
+  board.setOrientation(color);
+  board.setPosition(c.fen());
+  board.clearAnnotations();
+  board.setLastMove(last);
+  syncBoardDecor();
+  if (last) board.setLastMove(last);
+  renderMoves(true);
+  const themes = (p.themes || []).map((t) => PZ_THEME_KO[t] || t).slice(0, 4).join(' · ');
+  $('#level-label').textContent = `🧩 퍼즐 #${p.id} · 레이팅 ${p.rating}`;
+  say([
+    `${colorKo(color)} 차례예요. 가장 좋은 수를 찾아보세요!`,
+    ...(last?.san ? [`상대가 방금 ${last.san}을(를) 뒀어요.`] : []),
+    `퍼즐 레이팅 ${p.rating}${themes ? ` · ${themes}` : ''}`,
+    pzScore(),
+  ], { kind: 'info', label: '🧩 퍼즐' });
+  setActions([['💡 정답 보기', revealPuzzle], ['▶ 다른 퍼즐', nextPuzzle]]);
+}
+const pzScore = () => `이번에 ${pz.tried}문제 중 ${pz.solved}개 정답 · 연속 ${pz.streak}개`;
+
+async function puzzleMove(from, to) {
+  const p = pz.cur;
+  if (!p || p.done || state.chess.turn() !== p.color) return;
+  const legal = state.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
+  if (!legal.length) return;
+  const want = lichess.normalizePv(state.chess.fen(), [p.solution[p.step]])[0];
+  let m = legal.find((x) => x.from + x.to + (x.promotion || '') === want) || legal.find((x) => !x.promotion || x.promotion === 'q');
+  const uci = m.from + m.to + (m.promotion || '');
+  const t = new Chess(state.chess.fen());
+  t.move({ from: m.from, to: m.to, promotion: m.promotion });
+  const mateAlt = t.isCheckmate();
+  if (uci !== want && !mateAlt) {
+    p.failed = true;
+    p.wrong++;
+    board.render();
+    say([`❌ ${m.san}은(는) 아니에요. 다시 생각해 보세요.`, p.wrong >= 2 ? '막히면 💡 정답 보기를 눌러도 돼요. 첫 수만 화살표로 알려 드려요.' : '상대가 어떤 수로 받아칠지 먼저 생각해 봐요.'], { kind: 'mistake', label: '퍼즐' });
+    return;
+  }
+  const fenBefore = state.chess.fen();
+  const mv = state.chess.move({ from: m.from, to: m.to, promotion: m.promotion });
+  await board.setPosition(state.chess.fen(), mv, 220);
+  board.setArrows([]);
+  syncBoardDecor();
+  renderMoves(true);
+  p.step++;
+  // 이 수가 왜 좋은지 짧게
+  const ft = moveFeatures(fenBefore, mv, 0);
+  const why = ft.mate ? '체크메이트!' : ft.fork.length >= 2 ? '포크예요! 두 기물을 동시에 노려요.' : ft.check ? '체크로 상대를 몰아붙였어요.' : ft.capture ? `${mv.san}로 기물을 잡았어요.` : '좋은 수예요.';
+  if (p.step >= p.solution.length || mateAlt) return finishPuzzle(!p.failed);
+  say([`✅ ${why}`, '계속해요! 상대가 응수해요…'], { kind: 'best', label: '퍼즐', speak: false });
+  await sleep(500);
+  const reply = lichess.normalizePv(state.chess.fen(), [p.solution[p.step]])[0];
+  const rm = state.chess.move({ from: reply.slice(0, 2), to: reply.slice(2, 4), promotion: reply[4] });
+  await board.setPosition(state.chess.fen(), rm, 260);
+  syncBoardDecor();
+  renderMoves(true);
+  p.step++;
+  if (p.step >= p.solution.length) return finishPuzzle(!p.failed);
+  say([`상대가 ${rm.san}(으)로 받았어요. 다음 수를 찾아보세요!`], { kind: 'info', label: '퍼즐' });
+}
+
+async function revealPuzzle() {
+  const p = pz.cur;
+  if (!p || p.done) return;
+  p.failed = true;
+  p.revealed++;
+  const u = lichess.normalizePv(state.chess.fen(), [p.solution[p.step]])[0];
+  if (p.revealed === 1 && u) {
+    board.setArrows([[u.slice(0, 2), u.slice(2, 4), 'green', 22]]);
+    say(['초록 화살표가 정답이에요. 직접 둬 보세요!', '한 번 더 누르면 정답 수순을 끝까지 보여 드려요.'], { kind: 'hint', label: '정답' });
+    return;
+  }
+  // 남은 정답 수순 재생
+  for (let i = p.step; i < p.solution.length; i++) {
+    const x = lichess.normalizePv(state.chess.fen(), [p.solution[i]])[0];
+    if (!x) break;
+    const mv = state.chess.move({ from: x.slice(0, 2), to: x.slice(2, 4), promotion: x[4] });
+    await board.setPosition(state.chess.fen(), mv, 280);
+    syncBoardDecor();
+    renderMoves(true);
+    await sleep(550);
+  }
+  p.step = p.solution.length;
+  finishPuzzle(false);
+}
+
+async function finishPuzzle(win) {
+  const p = pz.cur;
+  if (p.done) return;
+  p.done = true;
+  pz.tried++;
+  if (win) { pz.solved++; pz.streak++; } else pz.streak = 0;
+  let rating = '';
+  if (p.angle) {
+    const r = await lichess.api(`/api/puzzle/batch/${p.angle}`, { method: 'POST', json: { solutions: [{ id: p.id, win, rated: true }] } });
+    const rd = r.data?.rounds?.[0];
+    if (r.ok && rd?.ratingDiff != null) rating = `퍼즐 레이팅 ${rd.ratingDiff >= 0 ? '+' : ''}${rd.ratingDiff}${r.data?.glicko ? ` → ${Math.round(r.data.glicko.rating)}` : ''}`;
+  }
+  if (state.phase !== 'puzzle' || pz.cur !== p) return;
+  setActions([['▶ 다음 퍼즐', nextPuzzle, 'primary'], ['↗ 리체스에서 보기', () => window.open(`https://lichess.org/training/${p.id}`, '_blank')]]);
+  if (win) {
+    say(['🎉 정답이에요!', ...(rating ? [rating] : []), pzScore(), '2초 뒤 다음 퍼즐이 나와요.'], { kind: 'win', label: '퍼즐' });
+    const id = p.id;
+    pz.timer = setTimeout(() => { if (state.phase === 'puzzle' && pz.cur?.id === id) nextPuzzle(); }, 2000);
+  } else {
+    say(['이번엔 놓쳤어요. 정답 수순을 보드와 기보에서 확인해 보세요.', ...(rating ? [rating] : []), pzScore(), '준비되면 ▶ 다음 퍼즐을 눌러요.'], { kind: 'info', label: '퍼즐' });
+  }
+}
+
+function endPuzzles() {
+  clearTimeout(pz.timer);
+  pz.token++;
+  pz.cur = null;
+  const saved = gameStore.get();
+  if (saved && saved.moves && saved.moves.length && !saved.over && saved.mode === 'lichessAi') restoreGame(saved);
+  else showIdle(['퍼즐 연습을 마쳤어요. 수고했어요!']);
+}
+
 // ═════════════ 대국 전 대기 화면 ═════════════
 function showIdle(intro = []) {
   state.mode = 'coach';
@@ -483,7 +671,7 @@ function showIdle(intro = []) {
   const a = autoLevel();
   $('#level-label').textContent = `리체스 AI 추천 레벨 ${a.level}`;
   say([...intro, `준비되면 리체스 AI와 대국을 시작해요. 지금 추천 레벨은 ${a.level}이에요. (${a.why})`], { kind: 'info' });
-  setActions([['♞ 리체스 AI와 대국 시작', openNewGame, 'primary']]);
+  setActions([['♞ 리체스 AI와 대국 시작', openNewGame, 'primary'], ['🧩 퍼즐 풀기', startPuzzles]]);
 }
 
 // ═════════════ 리체스 AI 레벨 자동 선택 ═════════════
@@ -573,7 +761,7 @@ let gateResolve = null;
 
 // ── 보드 ──
 const board = new Board($('#board'), {
-  canSelect: (sq) => state.phase === 'user' && state.view == null && state.chess.get(sq)?.color === state.userColor,
+  canSelect: (sq) => (state.phase === 'user' || (state.phase === 'puzzle' && pz.cur && !pz.cur.done && state.chess.turn() === pz.cur.color)) && state.view == null && state.chess.get(sq)?.color === state.userColor,
   targets: (sq) => [...new Set(state.chess.moves({ square: sq, verbose: true }).map((m) => m.to))],
   onMove: (from, to, dragged) => handleUserMove(from, to, dragged),
   onInteract: () => { voice.stop(); state.animToken++; if (state.view != null && !rv.on) navTo(state.chess.history().length); },
@@ -626,6 +814,15 @@ function setThinking(on, text = '선생님이 보고 있어요…') {
 
 function updateButtons() {
   const p = state.phase;
+  const puzzling = p === 'puzzle';
+  $('#puzzle-ctrl').hidden = !puzzling;
+  if (puzzling) {
+    for (const id of ['#btn-new', '#btn-undo', '#btn-hint', '#btn-radar', '#btn-best', '#btn-ana', '#nav-ctrl', '#review-ctrl', '#human-ctrl']) $(id).hidden = true;
+    $('#chat').hidden = true; $('#clocks').hidden = true;
+    return;
+  }
+  $('#btn-best').hidden = false;
+  $('#btn-ana').hidden = false;
   const reviewing = p === 'reviewing';
   $('#review-ctrl').hidden = !reviewing;
   $('#nav-ctrl').hidden = reviewing;
@@ -650,7 +847,7 @@ function updateButtons() {
 }
 
 function updateEval(userWin) {
-  const show = settings.get().showEvalBar && !(isHuman() && state.phase !== 'over');
+  const show = settings.get().showEvalBar && !(isHuman() && state.phase !== 'over') && state.phase !== 'puzzle';
   $('#evalbar').hidden = !show;
   if (userWin == null) return;
   $('#eval-fill').style.height = Math.max(2, Math.min(98, userWin)) + '%';
@@ -664,10 +861,12 @@ function renderMoves(keepView = false) {
   const box = $('#moves');
   let html = '';
   const cur = state.view == null ? h.length : state.view;
-  for (let i = 0; i < h.length; i += 2) {
+  // 흑 차례에서 시작한 국면(퍼즐 등)은 첫 칸을 비움
+  const off = state.chess.history({ verbose: true })[0]?.color === 'b' ? 1 : 0;
+  for (let i = -off; i < h.length; i += 2) {
     const tag = (k) => (state.tags[k] ? `<i class="tag ${state.tags[k]}" title="${coach.CLS_LABEL[state.tags[k]]}"></i>` : '');
-    const cell = (k) => (h[k] ? `<span class="nav-mv ${cur === k + 1 ? 'cur' : ''}" data-ply="${k + 1}">${h[k]}${tag(k)}</span>` : '<span></span>');
-    html += `<div class="mv"><span class="no">${i / 2 + 1}.</span>${cell(i)}${cell(i + 1)}</div>`;
+    const cell = (k) => (k >= 0 && h[k] ? `<span class="nav-mv ${cur === k + 1 ? 'cur' : ''}" data-ply="${k + 1}">${h[k]}${tag(k)}</span>` : '<span></span>');
+    html += `<div class="mv"><span class="no">${(i + off) / 2 + 1}.</span>${cell(i)}${cell(i + 1)}</div>`;
   }
   box.innerHTML = html;
   if (state.view == null) box.scrollTop = box.scrollHeight;
@@ -693,6 +892,7 @@ function refreshMarks(extra = []) {
 
 // ── 사용자 수 ──
 async function handleUserMove(from, to, dragged) {
+  if (state.phase === 'puzzle') return puzzleMove(from, to, dragged);
   if (state.phase !== 'user') return;
   const legal = state.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
   if (!legal.length) return;
@@ -1592,7 +1792,11 @@ function wire() {
     if (e.key === 'Home') navTo(0);
     if (e.key === 'End') navTo(state.chess.history().length);
   });
-  document.querySelectorAll('[data-hub]').forEach((b) => (b.onclick = () => openHub(b.dataset.hub)));
+  document.querySelectorAll('[data-hub]').forEach((b) => (b.onclick = () => (b.dataset.hub === 'puzzle' ? startPuzzles() : openHub(b.dataset.hub))));
+  $('#pz-theme').innerHTML = PZ_THEMES.map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  $('#pz-theme').onchange = () => { settings.set({ pzTheme: $('#pz-theme').value }); nextPuzzle(); };
+  $('#pz-diff').onchange = () => { settings.set({ pzDiff: $('#pz-diff').value }); nextPuzzle(); };
+  $('#pz-end').onclick = endPuzzles;
   $('#gate-login').onclick = async () => {
     // 예전 토큰(권한이 넓을 수 있음)은 먼저 폐기
     const old = settings.get().lichessToken;
@@ -1697,6 +1901,7 @@ async function main() {
     can: (scope) => (settings.get().lichessScopes || []).includes(scope),
     onPlayGame: (id) => startHumanGame(id),
     onReview: (data) => startReview(data),
+    onPuzzles: () => startPuzzles(),
     getMainPgn: () => { const c = new Chess(); for (const u of localUcis()) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); return c.history().length ? c.pgn() : ''; },
     getMainFen: () => state.chess.fen(),
     toast,

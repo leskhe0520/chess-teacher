@@ -286,3 +286,7 @@ pre.desc { background: #f4f1ea; color: var(--ink); }
 .bx-row ul { margin: 4px 0; padding-left: 18px; }
 .bx-row li { margin: 2px 0; }
 .bx-head b { font-size: .95rem; }
+
+/* 메인 보드 퍼즐 */
+.puzzle-ctrl { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.puzzle-ctrl select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; }

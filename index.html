@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/style.css?v=20261204183811">
+  <link rel="stylesheet" href="css/style.css?v=20261204185143">
 </head>
 <body>
   <header class="top">
@@ -40,6 +40,11 @@
         <button class="btn" id="btn-undo">↩ 무르기</button>
         <button class="btn" id="btn-hint">💡 힌트</button>
         <button class="btn" id="btn-radar">📡 위협 레이더</button>
+        <span id="puzzle-ctrl" class="puzzle-ctrl" hidden>
+          <select id="pz-theme" title="퍼즐 주제"></select>
+          <select id="pz-diff" title="난이도"><option value="easiest">아주 쉬움</option><option value="easier">쉬움</option><option value="normal" selected>보통</option><option value="harder">어려움</option><option value="hardest">아주 어려움</option></select>
+          <button class="btn ghost" id="pz-end">✕ 퍼즐 끝</button>
+        </span>
         <span id="nav-ctrl" class="nav-ctrl"><button class="btn ghost" id="nav-first" title="처음 (Home)">⏮</button><button class="btn ghost" id="nav-prev" title="이전 수 (←)">◀</button><button class="btn ghost" id="nav-next" title="다음 수 (→)">▶</button><button class="btn ghost" id="nav-last" title="현재 (End)">⏭</button></span>
         <button class="btn" id="btn-ana" title="지금 국면의 리체스 분석·오프닝 통계 보기">🔬 분석</button>
         <button class="btn" id="btn-best" title="최선의 수를 화살표로 보여줘요 (굵을수록 더 좋은 수)">🎯 추천 수</button>
@@ -221,6 +226,6 @@
   </div>
   <div class="toasts" id="toasts"></div>
 
-  <script type="module" src="js/main.js?v=20261204183811"></script>
+  <script type="module" src="js/main.js?v=20261204185143"></script>
 </body>
 </html>
