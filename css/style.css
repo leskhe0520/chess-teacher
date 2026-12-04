@@ -256,3 +256,10 @@ pre.desc { background: #f4f1ea; color: var(--ink); }
   #hub-user { display: none; }
   .lp-grid { grid-template-columns: repeat(5, 1fr); }
 }
+
+/* 메인 보드 복기 */
+.review-ctrl { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rv-pos { min-width: 56px; text-align: center; font-weight: 700; color: var(--muted); font-size: .9rem; }
+.rv-mv { cursor: pointer; border-radius: 4px; padding: 0 3px; }
+.rv-mv.cur { background: var(--accent); color: #fff; }
+.vw-moves { white-space: normal; word-break: keep-all; }

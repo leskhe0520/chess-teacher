@@ -1,14 +1,14 @@
-import { Chess } from './lib/chess.js?v=20261204172857';
-import { Board } from './board.js?v=20261204172857';
-import { HybridEngine } from './engine.js?v=20261204172857';
-import * as lichess from './lichess.js?v=20261204172857';
-import { initHub, openHub, loadChallenges } from './hub.js?v=20261204172857';
-import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204172857';
-import * as coach from './coach.js?v=20261204172857';
-import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204172857';
-import { Voice } from './speech.js?v=20261204172857';
-import { settings, gameStore, stats } from './store.js?v=20261204172857';
-import { colorKo } from './korean.js?v=20261204172857';
+import { Chess } from './lib/chess.js?v=20261204175055';
+import { Board } from './board.js?v=20261204175055';
+import { HybridEngine } from './engine.js?v=20261204175055';
+import * as lichess from './lichess.js?v=20261204175055';
+import { initHub, openHub, loadChallenges } from './hub.js?v=20261204175055';
+import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js?v=20261204175055';
+import * as coach from './coach.js?v=20261204175055';
+import { pickOpponentMove, LEVELS } from './opponent.js?v=20261204175055';
+import { Voice } from './speech.js?v=20261204175055';
+import { settings, gameStore, stats } from './store.js?v=20261204175055';
+import { colorKo } from './korean.js?v=20261204175055';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -338,6 +338,145 @@ function startEventStream() {
   }, { onEnd: () => setTimeout(() => { if (settings.get().lichessToken) startEventStream(); }, 5000) });
 }
 
+// ═════════════ 메인 보드 복기 (선생님 해설) ═════════════
+const rv = { on: false, fens: [], moves: [], idx: 0, userColor: 'w', title: '', tags: {}, token: 0 };
+const START_POS = new Chess().fen();
+
+function startReview({ fens, moves, userColor = 'w', title = '' }) {
+  if (isRemote() && !state.ended && !remoteOver()) {
+    toast(isHuman() ? '사람과 대국 중에는 복기할 수 없어요. 대국이 끝난 뒤에 해 주세요.' : '리체스 AI 대국 중이에요. 대국을 끝낸 뒤에 복기해 주세요.');
+    return false;
+  }
+  const real = moves.filter((m) => m && m.from && m.to && m.san);
+  if (!real.length) { toast('복기할 수순이 없어요.'); return false; }
+  state.animToken++;
+  voice.stop();
+  Object.assign(rv, { on: true, fens: fens.slice(0, real.length + 1), moves: real, idx: 0, userColor, title, tags: {} });
+  state.phase = 'reviewing';
+  setActions([]);
+  board.clearAnnotations();
+  board.setOrientation(userColor);
+  $('#level-label').textContent = `📖 복기 중 · ${title || ''}`;
+  updateButtons();
+  say([`복기를 시작할게요. ▶ 버튼이나 키보드 → 키로 한 수씩 넘기면 제가 수마다 설명해 드려요.`, `당신은 ${colorKo(userColor)}이에요.`], { kind: 'info', label: '복기' });
+  reviewGo(0);
+  return true;
+}
+
+async function reviewGo(i) {
+  if (!rv.on) return;
+  i = Math.max(0, Math.min(rv.fens.length - 1, i));
+  const fwd = i === rv.idx + 1;
+  rv.idx = i;
+  const token = ++rv.token;
+  const m = rv.moves[i - 1] || null;
+  await board.setPosition(rv.fens[i], fwd ? m : null, fwd ? 260 : 0);
+  board.setLastMove(m);
+  const ch = new Chess(rv.fens[i]);
+  if (ch.inCheck()) { const k = ch.board().flat().find((p) => p && p.type === 'k' && p.color === ch.turn()); board.setCheck(k.square); } else board.setCheck(null);
+  board.setArrows([]);
+  board.setMarks([]);
+  renderReviewMoves();
+  $('#rv-pos').textContent = `${i} / ${rv.fens.length - 1}`;
+  if (i === 0) { updateEval(50); return; }
+  // 이 수를 선생님이 해설
+  setThinking(true, '선생님이 이 수를 살펴보는 중…');
+  const fenBefore = rv.fens[i - 1];
+  const fenAfter = rv.fens[i];
+  const mover = m.color;
+  try {
+    const before = await analyse(fenBefore, 1);
+    let after;
+    const c = new Chess(fenAfter);
+    if (c.isGameOver()) { const v = c.isCheckmate() ? 100 : 50; after = { terminal: { [mover]: v, [opp(mover)]: 100 - v }, lines: [] }; }
+    else after = await analyse(fenAfter, 3);
+    if (token !== rv.token || !rv.on) return;
+    const f = analyzeUserMove({ fenBefore, move: m, before, after, plyIndex: i - 1, mode: settings.get().strictness });
+    rv.tags[i - 1] = f.cls;
+    renderReviewMoves();
+    const out = coach.commentUserMove(f, { mode: 'all' });
+    const mine = mover === rv.userColor;
+    const no = Math.floor((i - 1) / 2) + 1;
+    const head = `${no}${mover === 'w' ? '.' : '...'} ${m.san} — ${mine ? '내 수' : '상대 수'}`;
+    const lines = mine ? out.lines : [`(상대가 둔 수예요) ${out.lines[0] || ''}`, ...out.lines.slice(1)];
+    say([head, ...lines], { kind: f.cls, label: coach.CLS_LABEL[f.cls] || '' });
+    board.setArrows(out.arrows);
+    board.setMarks(out.marks || []);
+    const w = after.terminal ? after.terminal[rv.userColor] : winPct(after.lines?.[0], rv.userColor);
+    updateEval(w);
+  } catch {
+    if (token === rv.token) say([`${m.san}: 분석을 불러오지 못했어요.`], { kind: 'warn', speak: false });
+  } finally {
+    if (token === rv.token) setThinking(false);
+  }
+}
+
+function renderReviewMoves() {
+  const box = $('#moves');
+  let html = '';
+  for (let k = 0; k < rv.moves.length; k += 2) {
+    const cell = (j) => {
+      const mv = rv.moves[j];
+      if (!mv) return '<span></span>';
+      const tag = rv.tags[j] ? `<i class="tag ${rv.tags[j]}" title="${coach.CLS_LABEL[rv.tags[j]] || ''}"></i>` : '';
+      return `<span class="rv-mv ${rv.idx === j + 1 ? 'cur' : ''}" data-rv="${j + 1}">${esc(mv.san)}${tag}</span>`;
+    };
+    html += `<div class="mv"><span class="no">${k / 2 + 1}.</span>${cell(k)}${cell(k + 1)}</div>`;
+  }
+  box.innerHTML = html;
+  box.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+}
+
+function endReview() {
+  if (!rv.on) return;
+  rv.on = false;
+  rv.token++;
+  setThinking(false);
+  board.clearAnnotations();
+  const saved = gameStore.get();
+  if (saved && saved.moves && saved.moves.length && !saved.over) restoreGame(saved);
+  else startGame(state.userColor || 'w', state.level || 2);
+}
+
+// 복기하던 국면에서 선생님과 이어 두기
+function continueFromReview() {
+  if (!rv.on) return;
+  if (rv.fens[0].split(' ').slice(0, 4).join(' ') !== START_POS.split(' ').slice(0, 4).join(' ')) { toast('처음 국면에서 시작한 게임만 이어 둘 수 있어요.'); return; }
+  const upto = rv.moves.slice(0, rv.idx);
+  const c = new Chess();
+  for (const mv of upto) c.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+  if (c.isGameOver()) { toast('이미 끝난 국면이에요.'); return; }
+  rv.on = false;
+  rv.token++;
+  if (isRemote()) { closeRemote(); remote.id = null; }
+  state.mode = 'coach';
+  state.ended = false;
+  state.animToken++;
+  state.chess = c;
+  state.userColor = rv.userColor;
+  state.tags = {};
+  for (const [k, v] of Object.entries(rv.tags)) if (+k < upto.length) state.tags[k] = v;
+  board.setOrientation(state.userColor);
+  board.setPosition(c.fen());
+  board.clearAnnotations();
+  syncBoardDecor();
+  renderMoves();
+  saveGame();
+  levelLabel();
+  setActions([]);
+  say(['좋아요, 이 국면부터 제가 상대가 되어 이어서 둬 볼게요.', '아까와 다른 수를 시도해 보세요!'], { kind: 'info', label: '이어 두기' });
+  if (c.turn() === state.userColor) { state.phase = 'user'; updateButtons(); refreshEval(); }
+  else { updateButtons(); opponentTurn(); }
+}
+
+function reviewCurrentGame() {
+  const c = new Chess();
+  const fens = [c.fen()];
+  const moves = [];
+  for (const u of localUcis()) { const m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); moves.push(m); fens.push(c.fen()); }
+  startReview({ fens, moves, userColor: state.userColor, title: '방금 둔 게임' });
+}
+
 // ═════════════ 메인 화면 리체스 패널 ═════════════
 async function renderLichessPanel() {
   $('#lp-user').textContent = settings.get().lichessUser || '';
@@ -433,6 +572,12 @@ function setThinking(on, text = '선생님이 보고 있어요…') {
 
 function updateButtons() {
   const p = state.phase;
+  const reviewing = p === 'reviewing';
+  $('#review-ctrl').hidden = !reviewing;
+  for (const id of ['#btn-new', '#btn-undo', '#btn-hint', '#btn-radar']) $(id).hidden = reviewing;
+  if (reviewing) { $('#human-ctrl').hidden = true; $('#chat').hidden = true; $('#clocks').hidden = true; return; }
+  $('#btn-new').hidden = false;
+  $('#btn-undo').hidden = false;
   $('#btn-hint').disabled = p !== 'user';
   $('#btn-undo').disabled = !(p === 'user' || p === 'review' || (p === 'over' && !isRemote())) || state.chess.history().length === 0;
   // 사람과의 대국: 공정 플레이를 위해 도움 기능 끔
@@ -756,7 +901,7 @@ async function endGame() {
   say(lines, { kind: result === 'win' ? 'win' : 'info', label: '게임 종료', interrupt: false });
   if (result === 'win') updateEval(100);
   if (result === 'loss') updateEval(0);
-  const actions = [['새 게임', openNewGame, 'primary']];
+  const actions = [['새 게임', openNewGame, 'primary'], ['🎓 선생님과 복기', () => reviewCurrentGame()]];
   if (isRemote() && remote.id) {
     const id = remote.id;
     clearInterval(clockTimer);
@@ -1097,6 +1242,20 @@ function wire() {
     settings.set({ textOnly: was });
   };
   $('#btn-hub').onclick = () => openHub('me');
+  $('#rv-first').onclick = () => reviewGo(0);
+  $('#rv-prev').onclick = () => reviewGo(rv.idx - 1);
+  $('#rv-next').onclick = () => reviewGo(rv.idx + 1);
+  $('#rv-last').onclick = () => reviewGo(rv.fens.length - 1);
+  $('#rv-cont').onclick = continueFromReview;
+  $('#rv-exit').onclick = endReview;
+  $('#moves').addEventListener('click', (e) => { const j = e.target.closest('[data-rv]')?.dataset.rv; if (rv.on && j) reviewGo(+j); });
+  document.addEventListener('keydown', (e) => {
+    if (!rv.on || e.target.closest('input, textarea, select') || document.querySelector('dialog[open]')) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); reviewGo(rv.idx + 1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); reviewGo(rv.idx - 1); }
+    if (e.key === 'Home') reviewGo(0);
+    if (e.key === 'End') reviewGo(rv.fens.length - 1);
+  });
   document.querySelectorAll('[data-hub]').forEach((b) => (b.onclick = () => openHub(b.dataset.hub)));
   $('#gate-login').onclick = async () => {
     // 예전 토큰(권한이 넓을 수 있음)은 먼저 폐기
@@ -1190,6 +1349,7 @@ async function main() {
     me: () => settings.get().lichessUser || '',
     can: (scope) => (settings.get().lichessScopes || []).includes(scope),
     onPlayGame: (id) => startHumanGame(id),
+    onReview: (data) => startReview(data),
     getMainPgn: () => { const c = new Chess(); for (const u of localUcis()) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); return c.history().length ? c.pgn() : ''; },
     getMainFen: () => state.chess.fen(),
     toast,
@@ -1240,4 +1400,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // 테스트/디버그용
-window.__ct = { state, board, analyse, lichess, startHumanGame, remote };
+window.__ct = { state, board, analyse, lichess, startHumanGame, remote, startReview, rv };

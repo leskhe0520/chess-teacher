@@ -1,6 +1,6 @@
 // 사람다운 상대: MultiPV 후보 중에서 고르되, 한 수에 잃을 수 있는 승률에 상한을 둔다.
-import { winPct, uciToMove } from './facts.js?v=20261204172857';
-import { VALUE } from './korean.js?v=20261204172857';
+import { winPct, uciToMove } from './facts.js?v=20261204175055';
+import { VALUE } from './korean.js?v=20261204175055';
 
 export const LEVELS = {
   1: { name: '입문', pBest: 0.3, maxDrop: 30, multipv: 6 },

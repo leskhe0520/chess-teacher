@@ -1,8 +1,8 @@
 // 리체스 센터: 리체스 API 기능을 한곳에 모은 화면
 // 탭: 내 정보 · 대국·도전 · 퍼즐 · 기록·복기 · TV·중계 · 사람 · 대회·팀 · 스터디 · 분석 · API 탐색기
-import { Chess } from './lib/chess.js?v=20261204172857';
-import { Board } from './board.js?v=20261204172857';
-import * as L from './lichess.js?v=20261204172857';
+import { Chess } from './lib/chess.js?v=20261204175055';
+import { Board } from './board.js?v=20261204175055';
+import * as L from './lichess.js?v=20261204175055';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -24,7 +24,7 @@ const THEMES = [
 ];
 const STATUS_KO = { mate: '체크메이트', resign: '기권', stalemate: '스테일메이트', timeout: '접속 끊김', draw: '무승부', outoftime: '시간 초과', aborted: '취소', started: '진행 중', created: '시작 전', noStart: '시작 안 함', cheat: '부정행위', variantEnd: '변형 규칙 종료', unknownFinish: '종료' };
 
-let ctx = { can: () => false, me: () => '', onPlayGame: () => {}, getMainPgn: () => '', getMainFen: () => '', toast: () => {} };
+let ctx = { onReview: () => false, can: () => false, me: () => '', onPlayGame: () => {}, getMainPgn: () => '', getMainFen: () => '', toast: () => {} };
 let viewer;
 let current = null; // 현재 탭 정리 함수
 const streams = new Set();
@@ -73,6 +73,7 @@ class Viewer {
         <button class="btn ghost" data-nav="next">▶</button><button class="btn ghost" data-nav="last">⏭</button>
         <button class="btn ghost" data-nav="flip" title="뒤집기">⇅</button>
         <button class="btn ghost" data-nav="analyse">🔬 분석</button>
+        <button class="btn primary" data-nav="main" title="메인 보드에서 선생님이 한 수씩 설명">🎓 메인에서 복기</button>
         <button class="btn ghost" data-nav="close">✕</button>
       </div>
       <div class="vw-status" id="vw-status"></div>
@@ -95,9 +96,21 @@ class Viewer {
       if (n === 'flip') { this.board.setOrientation(this.board.orientation === 'w' ? 'b' : 'w'); this.board.setPosition(this.fens[this.idx]); this.renderPlayers(); }
       if (n === 'analyse') { this.analysing = !this.analysing; $('#vw-analysis', root).hidden = !this.analysing; if (this.analysing) this.analyse(); }
       if (n === 'close') this.hide();
+      if (n === 'main') this.toMain();
     });
     $('#vw-moves', root).addEventListener('click', (e) => { const i = e.target.dataset?.ply; if (i != null) this.go(+i); });
     this.clear();
+  }
+  // 메인 보드로 보내 선생님 해설 복기
+  toMain() {
+    const moves = this.moves.filter((m) => m.from && m.to && m.san && m.color !== '?');
+    if (!moves.length) return ctx.toast('복기할 수순이 없어요.');
+    const me = ctx.me().toLowerCase();
+    let userColor = this.board.orientation;
+    const p = this.players;
+    if (p && me) { if (String(p.b || '').toLowerCase().startsWith(me)) userColor = 'b'; else if (String(p.w || '').toLowerCase().startsWith(me)) userColor = 'w'; }
+    const title = (this.root.querySelector('#vw-title')?.innerText || '').split('\n')[0];
+    if (ctx.onReview({ fens: this.fens.slice(0, moves.length + 1), moves, userColor, title }) !== false) { this.stopLive(); $('#dlg-hub').close(); }
   }
   show() { this.root.hidden = false; this.root.closest('.hub-body')?.classList.add('with-viewer'); }
   hide() { this.stopLive(); this.root.hidden = true; this.root.closest('.hub-body')?.classList.remove('with-viewer'); this.puzzle = null; }
@@ -171,8 +184,8 @@ class Viewer {
     this.moves.forEach((m, k) => {
       const ply = k + 1;
       const isW = m.color === 'w';
-      if (isW || k === 0) html += `<span class="vno">${startNo + Math.floor((k + (blackFirst ? 1 : 0)) / 2)}.${!isW ? '..' : ''}</span>`;
-      html += `<span class="vmv ${ply === this.idx ? 'cur' : ''}" data-ply="${ply}">${esc(m.san)}</span>`;
+      if (isW || k === 0) html += ` <span class="vno">${startNo + Math.floor((k + (blackFirst ? 1 : 0)) / 2)}.${!isW ? '..' : ''}</span>`;
+      html += `<span class="vmv ${ply === this.idx ? 'cur' : ''}" data-ply="${ply}">${esc(m.san)}</span> `;
     });
     const box = $('#vw-moves', this.root);
     box.innerHTML = html || '<span class="muted">수순 없음</span>';
@@ -1081,7 +1094,7 @@ function tabAnalysis() {
 let EP = null;
 async function tabApi() {
   const box = setMain('<h3>API 탐색기</h3><p class="muted">불러오는 중…</p>');
-  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204172857')).default;
+  if (!EP) EP = (await import('./lichess-endpoints.js?v=20261204175055')).default;
   const tags = [...new Set(EP.map((e) => e.tagKo))];
   box.innerHTML = `<h3>API 탐색기 <span class="muted small">리체스 공식 API ${EP.length}개 전부</span></h3>
     <p class="note">리체스 API의 모든 기능을 볼 수 있어요. 🔒 표시는 이 앱이 요청하지 않은 권한이 필요해서 실행할 수 없는 기능이에요. 바꾸는 요청(POST·DELETE 등)은 실행 전에 한 번 더 확인해요. 봇 계정 전환(되돌릴 수 없음)과 운영자 전용 기능은 뺐어요.</p>
