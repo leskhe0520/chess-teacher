@@ -2,6 +2,7 @@ import { Chess } from './lib/chess.js';
 import { Board } from './board.js';
 import { HybridEngine } from './engine.js';
 import * as lichess from './lichess.js';
+import { initHub, openHub, loadChallenges } from './hub.js';
 import { analyzeUserMove, analyzeOpponentMove, uciToMove, moveFeatures, winPct, hangingPieces } from './facts.js';
 import * as coach from './coach.js';
 import { pickOpponentMove, LEVELS } from './opponent.js';
@@ -82,8 +83,10 @@ function setSource(src) {
 
 // ── 리체스 AI 실제 대국 연결 ──
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const remote = { id: null, moves: [], status: 'started', winner: null, stream: null, waiters: [], ready: false };
+const remote = { id: null, moves: [], status: 'started', winner: null, stream: null, waiters: [], ready: false, gen: 0, full: null, state: null, gone: null };
 const isAi = () => state.mode === 'lichessAi';
+const isHuman = () => state.mode === 'lichessHuman';
+const isRemote = () => isAi() || isHuman();
 const token = () => settings.get().lichessToken;
 const localUcis = () => state.chess.history({ verbose: true }).map((m) => m.from + m.to + (m.promotion || ''));
 const remoteUcis = () => lichess.normalizePv(START_FEN, remote.moves);
@@ -92,7 +95,8 @@ const remoteOver = () => remote.status && remote.status !== 'started' && remote.
 function notifyRemote() {
   remote.waiters = remote.waiters.filter((w) => { if (w.pred()) { w.resolve(true); return false; } return true; });
   // 리체스 쪽에서 게임이 끝났는데(기권 등) 내 차례로 기다리는 중이면 마무리
-  if (isAi() && remoteOver() && state.phase === 'user' && !state.ended) endGame();
+  if (isRemote() && remoteOver() && state.phase === 'user' && !state.ended) endGame();
+  if (isHuman()) humanUpdate();
 }
 function waitRemote(pred, timeout = 0) {
   if (pred()) return Promise.resolve(true);
@@ -110,11 +114,17 @@ function closeRemote() {
 }
 function connectRemote(id, onFirst) {
   closeRemote();
-  Object.assign(remote, { id, moves: [], status: 'started', winner: null, ready: false });
+  Object.assign(remote, { id, moves: [], status: 'started', winner: null, ready: false, full: null, state: null, gone: null });
+  remote.gen++;
   const open = () => {
     remote.stream = lichess.streamGame(token(), id, (ev) => {
+      if (ev.type === 'gameFull') remote.full = ev;
+      if (ev.type === 'chatLine') { addChat(ev); return; }
+      if (ev.type === 'opponentGone') { remote.gone = ev; humanUpdate(); return; }
       const st = ev.type === 'gameFull' ? ev.state : ev.type === 'gameState' ? ev : null;
       if (!st) return;
+      remote.state = st;
+      remote.stateAt = Date.now();
       remote.moves = st.moves ? st.moves.trim().split(/\s+/) : [];
       remote.status = st.status;
       remote.winner = st.winner || null;
@@ -122,13 +132,14 @@ function connectRemote(id, onFirst) {
       notifyRemote();
     }, () => {
       // 연결이 끊기면 대국이 진행 중일 때 다시 연결
-      if (remote.id === id && isAi() && !remoteOver()) setTimeout(() => { if (remote.id === id && isAi()) open(); }, 2000);
+      if (remote.id === id && isRemote() && !remoteOver()) setTimeout(() => { if (remote.id === id && isRemote()) open(); }, 2000);
     });
   };
   open();
 }
 // 리체스 기록에 맞춰 보드를 다시 세움
 function rebuildFromRemote() {
+  remote.gen++; // 기다리던 상대 수 대기는 무효
   const ucis = remoteUcis();
   state.chess = new Chess();
   for (const u of ucis) state.chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
@@ -145,7 +156,7 @@ async function pushUserMove() {
   const local = localUcis();
   const rem = remoteUcis();
   if (remoteOver()) return false;
-  if (local.length === rem.length) return true;
+  if (local.length <= rem.length && rem.slice(0, local.length).join() === local.join()) return true; // 이미 반영됨(상대 수까지 와 있을 수 있음)
   if (local.length === rem.length + 1 && local.slice(0, -1).join() === rem.join()) {
     const r = await lichess.boardMove(token(), remote.id, local[local.length - 1]);
     if (r.ok) { await waitRemote(() => remoteUcis().length >= local.length || remoteOver(), 8000); return true; }
@@ -157,7 +168,7 @@ async function pushUserMove() {
 }
 // 새 게임을 시작하면 진행 중이던 리체스 대국은 정리
 async function leaveRemoteGame() {
-  if (isAi() && remote.id && !remoteOver() && !state.ended) {
+  if (isRemote() && remote.id && !remoteOver() && !state.ended) {
     const n = remote.moves.length;
     const r = n < 2 ? await lichess.boardAbort(token(), remote.id) : await lichess.boardResign(token(), remote.id);
     if (!r.ok && n < 2) await lichess.boardResign(token(), remote.id);
@@ -166,7 +177,8 @@ async function leaveRemoteGame() {
   remote.id = null;
 }
 function levelLabel() {
-  const who = isAi() ? `리체스 AI 레벨 ${state.aiLevel}` : `${LEVELS[state.level].name} (레벨 ${state.level})`;
+  const opp = state.userColor === 'w' ? remote.full?.black : remote.full?.white;
+  const who = isAi() ? `리체스 AI 레벨 ${state.aiLevel}` : isHuman() ? `${opp?.title ? opp.title + ' ' : ''}${opp?.name || '상대'} (${opp?.rating || '?'}) · ${remote.full?.speed ? remote.full.speed : ''}` : `${LEVELS[state.level].name} (레벨 ${state.level})`;
   $('#level-label').textContent = `상대: ${who} · 나: ${colorKo(state.userColor)}`;
 }
 
@@ -189,6 +201,164 @@ async function importToLichess() {
   c.setHeader('Result', result);
   return lichess.importGame(s.lichessToken, c.pgn() + (c.pgn().trim().endsWith(result) ? '' : ' ' + result));
 }
+
+// ═════════════ 사람과의 실제 대국 ═════════════
+let clockTimer = null;
+const fmtClock = (ms) => {
+  if (ms == null || ms > 1e9) return '∞';
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+function startClocks() {
+  clearInterval(clockTimer);
+  const render = () => {
+    const st = remote.state;
+    if (!st || !isHuman()) return;
+    const turn = remoteUcis().length % 2 === 0 ? 'w' : 'b';
+    const running = remoteUcis().length >= 2 && !remoteOver();
+    const pass = running ? Date.now() - remote.stateAt : 0;
+    const t = { w: st.wtime - (turn === 'w' ? pass : 0), b: st.btime - (turn === 'b' ? pass : 0) };
+    const me = state.userColor, op = me === 'w' ? 'b' : 'w';
+    const mineEl = $('#clock-me'), oppEl = $('#clock-opp');
+    mineEl.textContent = `나 ${fmtClock(t[me])}`;
+    oppEl.textContent = `상대 ${fmtClock(t[op])}`;
+    mineEl.classList.toggle('run', running && turn === me);
+    oppEl.classList.toggle('run', running && turn === op);
+    mineEl.classList.toggle('low', t[me] < 20000);
+  };
+  render();
+  clockTimer = setInterval(render, 200);
+}
+// 상대의 무승부·무르기 제안, 접속 끊김 표시
+function humanUpdate() {
+  if (!isHuman() || state.ended) return;
+  const st = remote.state || {};
+  const op = state.userColor === 'w' ? 'b' : 'w';
+  const box = $('#human-offers');
+  const parts = [];
+  if (st[`${op}draw`]) parts.push(['상대가 무승부를 제안했어요.', [['수락', () => lichess.api(`/api/board/game/${remote.id}/draw/yes`, { method: 'POST' })], ['거절', () => lichess.api(`/api/board/game/${remote.id}/draw/no`, { method: 'POST' })]]]);
+  if (st[`${op}takeback`]) parts.push(['상대가 무르기를 요청했어요.', [['수락', () => lichess.api(`/api/board/game/${remote.id}/takeback/yes`, { method: 'POST' })], ['거절', () => lichess.api(`/api/board/game/${remote.id}/takeback/no`, { method: 'POST' })]]]);
+  if (remote.gone?.gone) parts.push([remote.gone.claimWinInSeconds > 0 ? `상대 접속이 끊겼어요. ${remote.gone.claimWinInSeconds}초 뒤 승리를 요청할 수 있어요.` : '상대 접속이 끊겼어요.', remote.gone.claimWinInSeconds === 0 ? [['승리 요청', () => lichess.api(`/api/board/game/${remote.id}/claim-victory`, { method: 'POST' })], ['무승부 요청', () => lichess.api(`/api/board/game/${remote.id}/claim-draw`, { method: 'POST' })]] : []]);
+  box.innerHTML = '';
+  for (const [text, btns] of parts) {
+    const d = document.createElement('div');
+    d.className = 'offer';
+    d.innerHTML = `<span>${esc(text)}</span>`;
+    for (const [label, fn] of btns) { const b = document.createElement('button'); b.className = 'btn small'; b.textContent = label; b.onclick = async () => { b.disabled = true; await fn(); }; d.appendChild(b); }
+    box.appendChild(d);
+  }
+  // 리체스 상태가 바뀌었으면(무르기 수락 등) 보드 맞추기
+  const rem = remoteUcis();
+  if (rem.length < state.chess.history().length && state.phase !== 'thinking') {
+    rebuildFromRemote();
+    remote.waiters = remote.waiters.filter((w) => { if (w.pred()) { w.resolve(true); return false; } return true; });
+    state.phase = state.chess.turn() === state.userColor ? 'user' : 'opp';
+    updateButtons();
+    say(['무르기가 받아들여졌어요.'], { kind: 'info', speak: false });
+    if (state.phase === 'opp') opponentTurn();
+  }
+}
+function addChat(ev) {
+  const log = $('#chat-log');
+  const d = document.createElement('div');
+  d.innerHTML = `<b>${esc(ev.username)}</b>: ${esc(ev.text)}`;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+async function loadChat() {
+  $('#chat-log').innerHTML = '';
+  const r = await lichess.api(`/api/board/game/${remote.id}/chat`);
+  if (r.ok && Array.isArray(r.data)) r.data.forEach(addChat);
+}
+// 리체스에서 시작된 게임을 이 앱의 메인 보드에서 두기
+async function startHumanGame(gameId) {
+  if (remote.id === gameId && isRemote() && !state.ended) return;
+  if (isHuman() && !state.ended && !remoteOver()) { toast('이미 다른 대국을 두고 있어요.'); return; }
+  if (isAi() && !state.ended && !remoteOver()) await leaveRemoteGame();
+  state.animToken++;
+  voice.stop();
+  state.mode = 'lichessHuman';
+  state.ended = false;
+  state.tags = {};
+  state.chess = new Chess();
+  state.phase = 'opp';
+  setActions([]);
+  board.clearAnnotations();
+  updateButtons();
+  setThinking(true, '리체스 대국에 연결하는 중…');
+  connectRemote(gameId, () => {
+    setThinking(false);
+    const f = remote.full;
+    const myId = (settings.get().lichessUser || '').toLowerCase();
+    state.userColor = f.black?.id === myId ? 'b' : 'w';
+    if (f.variant?.key && f.variant.key !== 'standard') {
+      say(['이 앱은 일반 체스만 둘 수 있어요. 이 게임은 리체스 사이트에서 둬 주세요.'], { kind: 'warn', label: '알림' });
+      window.open(lichess.gameUrl(gameId), '_blank');
+      state.mode = 'coach';
+      return startGame('w', state.level);
+    }
+    board.setOrientation(state.userColor);
+    rebuildFromRemote();
+    levelLabel();
+    updateEval(null);
+    startClocks();
+    loadChat();
+    setSource('');
+    say([`리체스 대국이 시작됐어요! 상대는 ${(state.userColor === 'w' ? f.black : f.white)?.name || '상대'}님이에요.`, '공정한 대국을 위해 선생님은 조용히 지켜볼게요. 게임이 끝나면 함께 복기해요.'], { kind: 'info', label: '실전 대국' });
+    if (remoteOver()) return endGame();
+    if (state.chess.turn() === state.userColor) { state.phase = 'user'; updateButtons(); } else opponentTurn();
+  });
+}
+
+// ═════════════ 리체스 알림(도전·게임 시작) ═════════════
+let eventStream = null;
+function startEventStream() {
+  eventStream?.close();
+  eventStream = lichess.stream('/api/stream/event', (ev) => {
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.type === 'gameStart') {
+      const g = ev.game;
+      if (!g || g.id === remote.id || g.source === 'ai') return;
+      if (!g.compat?.board) { toast(`리체스 게임이 시작됐어요. 이 게임은 리체스 사이트에서 둬야 해요.`, [['열기', () => window.open(lichess.gameUrl(g.gameId || g.id), '_blank')]]); return; }
+      toast(`⚔️ ${g.opponent?.username || '상대'}님과의 대국이 시작됐어요!`, [['여기서 두기', () => { $('#dlg-hub').open && $('#dlg-hub').close(); startHumanGame(g.gameId || g.id); }], ['리체스에서', () => window.open(lichess.gameUrl(g.gameId || g.id), '_blank')]], 0);
+      if (!isRemote() || state.ended) { $('#dlg-hub').open && $('#dlg-hub').close(); startHumanGame(g.gameId || g.id); }
+    } else if (ev.type === 'challenge') {
+      const c = ev.challenge;
+      const me = (settings.get().lichessUser || '').toLowerCase();
+      if (!c || c.challenger?.id === me) return;
+      toast(`📩 ${c.challenger?.name} (${c.challenger?.rating || '?'})님의 도전 · ${c.timeControl?.show || '무제한'} · ${c.rated ? '레이팅' : '친선'}`, [
+        ['수락', async () => { const r = await lichess.api(`/api/challenge/${c.id}/accept`, { method: 'POST' }); if (!r.ok) toast(`⚠️ ${r.error}`); }],
+        ['거절', () => lichess.api(`/api/challenge/${c.id}/decline`, { method: 'POST', form: { reason: 'generic' } })],
+      ], 0);
+      loadChallenges();
+    } else if (ev.type === 'challengeDeclined') {
+      toast(`${ev.challenge?.destUser?.name || '상대'}님이 도전을 거절했어요.`);
+      loadChallenges();
+    }
+  }, { onEnd: () => setTimeout(() => { if (settings.get().lichessToken) startEventStream(); }, 5000) });
+}
+
+// ═════════════ 알림 토스트 ═════════════
+function toast(text, buttons = [], ms = 5000) {
+  const box = $('#toasts');
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.innerHTML = `<span>${esc(text)}</span>`;
+  for (const [label, fn] of buttons) { const b = document.createElement('button'); b.className = 'btn small'; b.textContent = label; b.onclick = () => { fn(); d.remove(); }; d.appendChild(b); }
+  const x = document.createElement('button'); x.className = 'toast-x'; x.textContent = '✕'; x.onclick = () => d.remove(); d.appendChild(x);
+  box.appendChild(d);
+  if (ms) setTimeout(() => d.remove(), ms);
+}
+
+// ═════════════ 로그인 필수 화면 ═════════════
+function showGate(msg = '', allowContinue = false) {
+  const g = $('#gate');
+  g.hidden = false;
+  $('#gate-msg').textContent = msg;
+  $('#gate-continue').hidden = !allowContinue;
+  return new Promise((resolve) => { $('#gate-continue').onclick = () => { g.hidden = true; resolve(); }; gateResolve = resolve; });
+}
+let gateResolve = null;
 
 // ── 보드 ──
 const board = new Board($('#board'), {
@@ -246,11 +416,19 @@ function setThinking(on, text = '선생님이 보고 있어요…') {
 function updateButtons() {
   const p = state.phase;
   $('#btn-hint').disabled = p !== 'user';
-  $('#btn-undo').disabled = !(p === 'user' || p === 'review' || (p === 'over' && !isAi())) || state.chess.history().length === 0;
+  $('#btn-undo').disabled = !(p === 'user' || p === 'review' || (p === 'over' && !isRemote())) || state.chess.history().length === 0;
+  // 사람과의 대국: 공정 플레이를 위해 도움 기능 끔
+  const h = isHuman() && p !== 'over';
+  $('#btn-hint').hidden = h;
+  $('#btn-radar').hidden = h;
+  $('#human-ctrl').hidden = !isHuman() || p === 'over';
+  $('#chat').hidden = !isHuman();
+  $('#clocks').hidden = !isHuman();
+  if (h && state.radar) { state.radar = false; $('#btn-radar').classList.remove('on'); }
 }
 
 function updateEval(userWin) {
-  const show = settings.get().showEvalBar;
+  const show = settings.get().showEvalBar && !(isHuman() && state.phase !== 'over');
   $('#evalbar').hidden = !show;
   if (userWin == null) return;
   $('#eval-fill').style.height = Math.max(2, Math.min(98, userWin)) + '%';
@@ -303,6 +481,27 @@ async function handleUserMove(from, to, dragged) {
   setActions([]);
 
   const fenBefore = state.chess.fen();
+  if (isHuman()) {
+    // 사람과의 대국: 분석·코칭 없이 바로 리체스로 보냄
+    const mv = state.chess.move({ from, to, promotion });
+    await board.setPosition(state.chess.fen(), dragged ? null : mv);
+    syncBoardDecor();
+    renderMoves();
+    saveGame();
+    if (!(await pushUserMove())) {
+      if (remoteOver()) return endGame();
+      state.chess.undo();
+      board.setPosition(state.chess.fen());
+      syncBoardDecor();
+      renderMoves();
+      state.phase = 'user';
+      updateButtons();
+      say(['리체스에 수를 보내지 못했어요. 다시 둬 주세요.'], { kind: 'warn', label: '연결' });
+      return;
+    }
+    if (state.chess.isGameOver()) return endGame();
+    return opponentTurn();
+  }
   const beforeP = analyse(fenBefore, 1);
   const mv = state.chess.move({ from, to, promotion });
   const plyIndex = state.chess.history().length - 1;
@@ -394,6 +593,7 @@ async function playPunish(pv) {
 }
 
 function refreshEval() {
+  if (isHuman()) return;
   const fen = state.chess.fen();
   if (state.chess.isGameOver()) return;
   analyse(fen, 1).then((a) => { if (state.chess.fen() === fen) updateEval(winPct(a.lines[0], state.userColor)); }).catch(() => {});
@@ -445,8 +645,8 @@ async function opponentTurn() {
   setThinking(true, '상대가 생각 중…');
   const fenBefore = state.chess.fen();
   let uci = null;
-  if (isAi()) {
-    setThinking(true, '리체스 AI가 생각 중…');
+  if (isRemote()) {
+    setThinking(true, isAi() ? '리체스 AI가 생각 중…' : '상대가 생각 중…');
     if (!(await pushUserMove())) {
       setThinking(false);
       if (remoteOver()) return endGame();
@@ -457,8 +657,11 @@ async function opponentTurn() {
       return;
     }
     const n = state.chess.history().length;
-    await waitRemote(() => remoteUcis().length > n || remoteOver() || !isAi());
-    if (!isAi() || remote.id == null) return;
+    const gid = remote.id;
+    const gen = remote.gen;
+    await waitRemote(() => remoteUcis().length > n || remoteOver() || !isRemote() || remote.id !== gid || remote.gen !== gen);
+    if (!isRemote() || remote.id !== gid || remote.gen !== gen) return;
+    if (remoteUcis().length < n) { setThinking(false); rebuildFromRemote(); state.phase = 'user'; updateButtons(); return; } // 무르기 수락됨
     if (remoteUcis().length <= n) { setThinking(false); return endGame(); }
     uci = remoteUcis()[n];
     setSource('');
@@ -481,6 +684,13 @@ async function opponentTurn() {
 
   if (state.chess.isGameOver()) return endGame();
 
+  if (isHuman()) {
+    board.setArrows([]);
+    refreshMarks();
+    state.phase = 'user';
+    updateButtons();
+    return;
+  }
   const o = analyzeOpponentMove({ fenBefore, move: mv, plyIndex });
   const oc = coach.commentOpponentMove(o, { checkWarn: settings.get().checkWarn });
   if (oc.lines.length) say(oc.lines, { kind: oc.warn ? 'warn' : 'info', label: oc.warn ? '주의' : '', interrupt: false });
@@ -508,18 +718,20 @@ async function endGame() {
   state.phase = 'over';
   updateButtons();
   const c = state.chess;
-  if (isAi() && c.isGameOver()) await pushUserMove(); // 마지막 내 수(체크메이트 등)를 리체스에 보냄
+  if (isRemote() && c.isGameOver()) await pushUserMove(); // 마지막 내 수(체크메이트 등)를 리체스에 보냄
+  if (isRemote() && !c.isGameOver()) await waitRemote(remoteOver, 3000);
   let result = 'draw';
   let lines;
   if (c.isGameOver()) {
     lines = coach.gameOverText(c, state.userColor);
     if (c.isCheckmate()) result = c.turn() === state.userColor ? 'loss' : 'win';
+    else if (isRemote() && remote.winner) { result = remote.winner[0] === state.userColor ? 'win' : 'loss'; lines = (REMOTE_END[remote.status] || (() => ['게임이 끝났어요.']))(result === 'win'); }
   } else {
     // 리체스 쪽 사유(기권·시간 등)로 끝남
     result = remote.winner ? (remote.winner[0] === state.userColor ? 'win' : 'loss') : 'draw';
     lines = (REMOTE_END[remote.status] || (() => ['게임이 끝났어요.']))(result === 'win');
   }
-  if (remote.status !== 'aborted' || !isAi()) {
+  if (remote.status !== 'aborted' || !isRemote()) {
     stats.bump('games');
     stats.bump(result === 'win' ? 'wins' : result === 'loss' ? 'losses' : 'draws');
   }
@@ -527,16 +739,20 @@ async function endGame() {
   if (result === 'win') updateEval(100);
   if (result === 'loss') updateEval(0);
   const actions = [['새 게임', openNewGame, 'primary']];
-  if (isAi() && remote.id) {
+  if (isRemote() && remote.id) {
     const id = remote.id;
+    clearInterval(clockTimer);
+    actions.push(['🔬 복기하기', () => openHub('game', id)]);
     actions.push(['리체스에서 보기 ↗', () => window.open(lichess.gameUrl(id), '_blank')]);
     saveGame({ over: true });
     closeRemote();
+    updateButtons();
   } else {
     saveGame({ over: true });
     const imp = await importToLichess().catch(() => null);
     if (imp) {
       saveGame({ over: true, importedId: imp.id });
+      actions.push(['🔬 복기하기', () => openHub('game', imp.id)]);
       actions.push(['리체스에서 보기 ↗', () => window.open(imp.url, '_blank')]);
       say(['이 게임을 리체스에 올려 두었어요. 리체스에서 컴퓨터 분석도 받아 볼 수 있어요.'], { kind: 'info', interrupt: false, speak: false });
     } else if (settings.get().lichessToken && settings.get().autoImport) {
@@ -548,7 +764,7 @@ async function endGame() {
 
 // ── 힌트 ──
 async function hint() {
-  if (state.phase !== 'user') return;
+  if (state.phase !== 'user' || isHuman()) return;
   const fen = state.chess.fen();
   setThinking(true, '힌트를 찾는 중…');
   const a = await analyse(fen, 1);
@@ -564,6 +780,7 @@ async function hint() {
 }
 
 function toggleRadar() {
+  if (isHuman()) return;
   state.radar = !state.radar;
   $('#btn-radar').classList.toggle('on', state.radar);
   refreshMarks();
@@ -578,17 +795,17 @@ function toggleRadar() {
 
 async function undo() {
   if (state.phase === 'review') return retry();
-  if (isAi()) {
-    if (state.phase !== 'user') return;
+  if (isRemote()) {
+    if (state.phase !== 'user' && !(isHuman() && state.phase === 'opp')) return;
     voice.stop();
-    setThinking(true, '리체스 AI에게 무르기를 부탁하는 중…');
+    setThinking(true, isAi() ? '리체스 AI에게 무르기를 부탁하는 중…' : '상대에게 무르기를 요청하는 중… (상대가 수락해야 해요)');
     state.phase = 'thinking';
     const before = remoteUcis().length;
     const r = await lichess.boardTakeback(token(), remote.id);
-    const ok = r.ok && (await waitRemote(() => remoteUcis().length < before || remoteOver(), 6000)) && !remoteOver();
+    const ok = r.ok && (await waitRemote(() => remoteUcis().length < before || remoteOver(), isHuman() ? 20000 : 6000)) && !remoteOver();
     setThinking(false);
     state.phase = 'user';
-    if (!ok) { updateButtons(); say(['리체스 AI가 무르기를 받아주지 않았어요.', '대신 다음 수를 더 신중하게 둬 봐요.'], { kind: 'info' }); return; }
+    if (!ok) { if (state.chess.turn() !== state.userColor && isHuman()) state.phase = 'opp'; updateButtons(); say([isAi() ? '리체스 AI가 무르기를 받아주지 않았어요.' : '상대가 무르기를 받아주지 않았어요.', '대신 다음 수를 더 신중하게 둬 봐요.'], { kind: 'info' }); return; }
     rebuildFromRemote();
     setActions([]);
     say(['한 수 물렀어요. 천천히 다시 생각해 봐요.'], { kind: 'info' });
@@ -632,6 +849,7 @@ function openNewGame() {
   const dlg = $('#dlg-new');
   dlg.querySelector(`[name=level][value="${state.level}"]`).checked = true;
   dlg.querySelector(`[name=opp][value="${isAi() ? 'lichess' : 'coach'}"]`).checked = true;
+  if (isHuman() && !state.ended && !remoteOver()) { say(['지금 사람과 대국 중이에요. 새 게임을 하려면 먼저 이 대국을 끝내 주세요 (기권 또는 무승부).'], { kind: 'warn', label: '대국 중' }); return; }
   $('#new-ailevel').value = String(state.aiLevel || 2);
   syncNewDialog();
   dlg.showModal();
@@ -665,7 +883,7 @@ async function startAiGame(color, aiLevel) {
 function startGame(color, level, intro = [], opts = {}) {
   state.animToken++;
   voice.stop();
-  if (opts.mode !== 'lichessAi') { if (isAi()) leaveRemoteGame(); }
+  if (opts.mode !== 'lichessAi' && opts.mode !== 'lichessHuman') { if (isRemote()) leaveRemoteGame(); }
   state.mode = opts.mode || 'coach';
   state.aiLevel = opts.aiLevel || state.aiLevel || 2;
   state.ended = false;
@@ -693,7 +911,7 @@ function restoreGame(g) {
   state.mode = g.mode || 'coach';
   state.aiLevel = g.aiLevel || 2;
   state.ended = false;
-  if (isAi() && !g.over) {
+  if ((g.mode === 'lichessAi' || g.mode === 'lichessHuman') && !g.over) {
     state.userColor = g.userColor;
     state.level = g.level;
     state.tags = g.tags || {};
@@ -712,12 +930,13 @@ function restoreGame(g) {
       rebuildFromRemote();
       if (remoteOver()) return endGame();
       say(['리체스 대국을 이어서 할게요.'], { kind: 'info' });
-      if (state.chess.turn() === state.userColor) { state.phase = 'user'; updateButtons(); refreshEval(); }
+      if (isHuman()) { levelLabel(); startClocks(); loadChat(); }
+      if (state.chess.turn() === state.userColor) { state.phase = 'user'; updateButtons(); if (!isHuman()) refreshEval(); }
       else opponentTurn();
     });
     return;
   }
-  if (isAi()) remote.id = g.lichessGameId;
+  if (isRemote()) remote.id = g.lichessGameId;
   state.chess = new Chess();
   state.userColor = g.userColor;
   state.level = g.level;
@@ -859,14 +1078,48 @@ function wire() {
     voice.speak(['안녕하세요, 저는 체스 선생님이에요. 나이트를 f3으로 옮겨 볼까요?']);
     settings.set({ textOnly: was });
   };
+  $('#btn-hub').onclick = () => openHub('me');
+  $('#gate-login').onclick = () => lichess.startLogin();
+  $('#gate-token-go').onclick = async () => {
+    const t = $('#gate-token').value.trim();
+    if (!t) return;
+    $('#gate-msg').textContent = '확인 중…';
+    const info = await lichess.tokenInfo(t);
+    if (!info) { $('#gate-msg').textContent = info === null ? '토큰이 맞지 않아요.' : '리체스에 연결하지 못했어요.'; return; }
+    settings.set({ lichessToken: t, lichessUser: info.userId || '' });
+    location.reload();
+  };
+  $('#btn-draw').onclick = async () => {
+    if (!isHuman() || !confirm('상대에게 무승부를 제안할까요?')) return;
+    const r = await lichess.api(`/api/board/game/${remote.id}/draw/yes`, { method: 'POST' });
+    toast(r.ok ? '무승부를 제안했어요.' : `⚠️ ${r.error}`);
+  };
+  $('#btn-resign').onclick = async () => {
+    if (!isHuman()) return;
+    const early = remote.moves.length < 2;
+    if (!confirm(early ? '이 대국을 취소할까요?' : '정말 기권할까요? 패배로 기록돼요.')) return;
+    const r = await lichess.api(`/api/board/game/${remote.id}/${early ? 'abort' : 'resign'}`, { method: 'POST' });
+    if (!r.ok) toast(`⚠️ ${r.error}`);
+  };
+  $('#chat-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const t = $('#chat-input').value.trim();
+    if (!t || !isHuman()) return;
+    $('#chat-input').value = '';
+    const r = await lichess.api(`/api/board/game/${remote.id}/chat`, { method: 'POST', form: { room: 'player', text: t } });
+    if (!r.ok) toast(`⚠️ ${r.error}`);
+  };
   $('#btn-login').onclick = async () => {
     const s = settings.get();
     if (s.lichessToken) {
-      if (isAi() && !state.ended) { $('#token-status').textContent = '리체스 대국 중에는 로그아웃할 수 없어요.'; return; }
+      if (isRemote() && !state.ended) { $('#token-status').textContent = '리체스 대국 중에는 로그아웃할 수 없어요.'; return; }
       await lichess.logout(s.lichessToken);
       settings.set({ lichessToken: '', lichessUser: '' });
       $('#set-token').value = '';
       renderAccount();
+      eventStream?.close();
+      $('#dlg-settings').close();
+      showGate('로그아웃했어요. 다시 쓰려면 리체스에 로그인해 주세요.');
     } else {
       readSettings();
       await lichess.startLogin();
@@ -892,6 +1145,28 @@ function wire() {
 async function main() {
   const login = await lichess.finishLogin();
   wire();
+  if (login?.token) settings.set({ lichessToken: login.token, lichessUser: login.username });
+  // 로그인해야 쓸 수 있음
+  if (!settings.get().lichessToken) {
+    await showGate(login?.error || '');
+  } else {
+    const info = await lichess.tokenInfo(settings.get().lichessToken);
+    if (info === null) { settings.set({ lichessToken: '', lichessUser: '' }); await showGate('로그인이 만료됐어요. 다시 로그인해 주세요.'); }
+    else if (info) {
+      if (!settings.get().lichessUser && info.userId) settings.set({ lichessUser: info.userId });
+      const missing = lichess.ALL_SCOPES.filter((x) => !info.scopes.includes(x));
+      if (missing.length) await showGate(`새로 추가된 리체스 기능을 쓰려면 권한이 더 필요해요. 다시 로그인해 주세요. (부족한 권한 ${missing.length}개)`, true);
+    }
+  }
+  $('#hub-user').textContent = settings.get().lichessUser || '';
+  initHub({
+    me: () => settings.get().lichessUser || '',
+    onPlayGame: (id) => startHumanGame(id),
+    getMainPgn: () => { const c = new Chess(); for (const u of localUcis()) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); return c.history().length ? c.pgn() : ''; },
+    getMainFen: () => state.chess.fen(),
+    toast,
+  });
+  startEventStream();
   updateAvatar();
   updateEval(50);
   updateButtons();
@@ -908,7 +1183,6 @@ async function main() {
   }
   setThinking(false);
   if (login?.token) {
-    settings.set({ lichessToken: login.token, lichessUser: login.username });
     say([`리체스에 ${login.username || ''}님으로 로그인했어요.`, '이제 끝난 게임이 리체스에 자동으로 올라가고, 새 게임에서 리체스 AI와 실제 대국도 할 수 있어요.'], { kind: 'win', label: '리체스 연결' });
     await sleep(1500);
   } else if (login?.error) {
@@ -929,4 +1203,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // 테스트/디버그용
-window.__ct = { state, board, analyse, lichess };
+window.__ct = { state, board, analyse, lichess, startHumanGame, remote };

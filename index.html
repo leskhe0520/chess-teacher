@@ -15,6 +15,7 @@
     <div class="brand">♞ 체스 선생님</div>
     <div class="level" id="level-label"></div>
     <div class="top-btns">
+      <button class="hub-btn" id="btn-hub" title="리체스 센터">♞ 리체스 <span id="hub-user"></span></button>
       <button class="icon-btn" id="btn-mute" title="음성 켜기/끄기">🔊</button>
       <button class="icon-btn" id="btn-settings" title="설정">⚙️</button>
     </div>
@@ -22,6 +23,7 @@
 
   <main class="layout">
     <section class="board-area">
+      <div class="clocks" id="clocks" hidden><span class="clock-box" id="clock-opp"></span><span class="clock-box" id="clock-me"></span></div>
       <div class="board-row">
         <div class="evalbar" id="evalbar" title="엔진 기준 내 승률">
           <div class="eval-fill" id="eval-fill"></div>
@@ -38,7 +40,9 @@
         <button class="btn" id="btn-hint">💡 힌트</button>
         <button class="btn" id="btn-radar">📡 위협 레이더</button>
         <button class="btn ghost" id="btn-flip" title="보드 뒤집기">⇅</button>
+        <span id="human-ctrl" hidden><button class="btn" id="btn-draw">🤝 무승부 제안</button> <button class="btn" id="btn-resign">🏳 기권</button></span>
       </div>
+      <div id="human-offers"></div>
     </section>
 
     <aside class="coach">
@@ -52,6 +56,10 @@
       </div>
       <div class="bubble info" id="bubble" title="누르면 음성 멈춤"><p>엔진을 준비하고 있어요…</p></div>
       <div class="actions" id="actions"></div>
+      <div class="chat panel" id="chat" hidden>
+        <div class="chat-log" id="chat-log"></div>
+        <form id="chat-form" class="row"><input id="chat-input" placeholder="상대에게 채팅" maxlength="140" autocomplete="off"><button class="btn small">보내기</button></form>
+      </div>
       <div class="opening" id="opening" hidden></div>
       <details class="panel" open>
         <summary>기보</summary>
@@ -169,6 +177,30 @@
       </div>
     </form>
   </dialog>
+
+  <!-- 리체스 센터 -->
+  <dialog id="dlg-hub" class="hub">
+    <div class="hub-head"><b>♞ 리체스 센터</b><nav id="hub-nav"></nav><button class="icon-btn dark" id="hub-close" title="닫기">✕</button></div>
+    <div class="hub-body">
+      <section class="hub-main" id="hub-main"></section>
+      <aside class="hub-viewer" id="hub-viewer" hidden></aside>
+    </div>
+  </dialog>
+
+  <!-- 로그인 필수 -->
+  <div class="gate" id="gate" hidden>
+    <div class="gate-box">
+      <div class="gate-logo">♞</div>
+      <h2>체스 선생님</h2>
+      <p>리체스 계정으로 로그인하면 시작할 수 있어요.<br>분석·퍼즐·대국·기록 등 리체스의 모든 기능을 여기서 쓸 수 있어요.</p>
+      <p class="err" id="gate-msg"></p>
+      <button class="btn primary big" id="gate-login">♞ 리체스로 로그인</button>
+      <button class="btn ghost" id="gate-continue" hidden>지금은 이대로 쓰기</button>
+      <p class="muted small">계정이 없으면 로그인 화면에서 무료로 가입할 수 있어요. 로그인 정보는 이 브라우저에만 저장돼요.</p>
+      <details><summary class="small">토큰으로 로그인 (고급)</summary><div class="row"><input id="gate-token" type="password" placeholder="lip_..."><button class="btn small" id="gate-token-go">확인</button></div></details>
+    </div>
+  </div>
+  <div class="toasts" id="toasts"></div>
 
   <script type="module" src="js/main.js"></script>
 </body>

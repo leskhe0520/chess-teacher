@@ -183,7 +183,7 @@ export async function startLogin() {
   localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state: stateStr, redirect }));
   const q = new URLSearchParams({
     response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirect,
-    code_challenge_method: 'S256', code_challenge: challenge, scope: 'board:play', state: stateStr,
+    code_challenge_method: 'S256', code_challenge: challenge, scope: ALL_SCOPES.join(' '), state: stateStr,
   });
   location.href = `${ORIGIN}/oauth?${q}`;
 }
@@ -291,3 +291,125 @@ export function streamGame(token, id, onEvent, onEnd = () => {}) {
 }
 
 export const gameUrl = (id) => `${ORIGIN}/${id}`;
+
+// ═════════════════ 범용 API 호출 (리체스 센터·API 탐색기용) ═════════════════
+// 로그인 때 요청하는 권한 — 봇(bot:play)·운영자(web:mod)를 뺀 전부
+export const ALL_SCOPES = [
+  'preference:read', 'preference:write', 'email:read', 'engine:read', 'engine:write',
+  'challenge:read', 'challenge:write', 'challenge:bulk', 'study:read', 'study:write',
+  'tournament:write', 'racer:write', 'puzzle:read', 'puzzle:write',
+  'team:read', 'team:write', 'team:lead', 'follow:read', 'follow:write',
+  'msg:write', 'note:write', 'board:play',
+];
+
+// 토큰의 권한·사용자 확인
+export async function tokenInfo(token) {
+  try {
+    const r = await fetch(`${ORIGIN}/api/token/test`, { method: 'POST', body: token });
+    const j = await r.json();
+    const t = j[token];
+    if (!t) return null;
+    return { scopes: (t.scopes || '').split(',').filter(Boolean), userId: t.userId, expires: t.expires };
+  } catch { return undefined; } // 네트워크 오류
+}
+
+const tok = () => {
+  try { return JSON.parse(localStorage.getItem('chessTeacher.v1') || '{}').settings?.lichessToken || ''; } catch { return ''; }
+};
+
+function buildUrl(path, query, host = ORIGIN) {
+  const u = new URL(path.startsWith('http') ? path : host + path);
+  for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, v);
+  return u.toString();
+}
+
+// 결과: { ok, status, data, text, error }
+export async function api(path, { method = 'GET', query, form, json, text, host, accept, auth = true, signal } = {}) {
+  const headers = {};
+  const t = auth ? tok() : '';
+  if (t) headers.Authorization = `Bearer ${t}`;
+  if (accept) headers.Accept = accept;
+  let body;
+  if (form) { headers['Content-Type'] = 'application/x-www-form-urlencoded'; body = new URLSearchParams(Object.entries(form).filter(([, v]) => v !== undefined && v !== null && v !== '')); }
+  else if (json) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(json); }
+  else if (text != null) { headers['Content-Type'] = 'text/plain'; body = text; }
+  try {
+    const r = await fetch(buildUrl(path, query, host), { method, headers, body, signal });
+    const raw = await r.text();
+    let data = null;
+    const ct = r.headers.get('content-type') || '';
+    if (ct.includes('ndjson')) data = raw.split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return l; } });
+    else if (ct.includes('json')) { try { data = JSON.parse(raw); } catch {} }
+    if (r.status === 429) pausedUntil = Date.now() + 61000;
+    const error = r.ok ? null : (data?.error || (typeof data === 'object' && data ? JSON.stringify(data) : '') || `HTTP ${r.status}`);
+    return { ok: r.ok, status: r.status, data, text: raw, error, contentType: ct };
+  } catch (e) {
+    return { ok: false, status: 0, data: null, text: '', error: e.name === 'AbortError' ? '취소됨' : '네트워크 오류' };
+  }
+}
+
+// NDJSON 스트림: onItem(obj) 호출. 반환 { close(), done(Promise) }
+export function stream(path, onItem, { method = 'GET', query, form, host, onEnd = () => {} } = {}) {
+  const ctl = new AbortController();
+  const headers = {};
+  const t = tok();
+  if (t) headers.Authorization = `Bearer ${t}`;
+  let body;
+  if (form) { headers['Content-Type'] = 'application/x-www-form-urlencoded'; body = new URLSearchParams(Object.entries(form).filter(([, v]) => v !== undefined && v !== '')); }
+  const done = (async () => {
+    try {
+      const r = await fetch(buildUrl(path, query, host), { method, headers, body, signal: ctl.signal });
+      if (!r.ok) { let e = `HTTP ${r.status}`; try { e = (await r.json()).error || e; } catch {} onEnd({ ok: false, status: r.status, error: e }); return; }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done: d } = await reader.read();
+        if (d) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          let obj = line;
+          try { obj = JSON.parse(line); } catch {}
+          onItem(obj);
+        }
+      }
+      if (buf.trim()) { try { onItem(JSON.parse(buf)); } catch { onItem(buf); } }
+      onEnd({ ok: true });
+    } catch (e) {
+      if (e.name !== 'AbortError') onEnd({ ok: false, status: 0, error: '네트워크 오류' });
+    }
+  })();
+  return { close: () => ctl.abort(), done };
+}
+
+// 텍스트(PGN 등) 스트림 — 덩어리 단위로 onChunk(text)
+export function streamText(path, onChunk, { query, onEnd = () => {} } = {}) {
+  const ctl = new AbortController();
+  const headers = {};
+  const t = tok();
+  if (t) headers.Authorization = `Bearer ${t}`;
+  (async () => {
+    try {
+      const r = await fetch(buildUrl(path, query), { headers, signal: ctl.signal });
+      if (!r.ok) { onEnd({ ok: false, status: r.status }); return; }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        onChunk(dec.decode(value, { stream: true }));
+      }
+      onEnd({ ok: true });
+    } catch (e) { if (e.name !== 'AbortError') onEnd({ ok: false, status: 0 }); }
+  })();
+  return { close: () => ctl.abort() };
+}
+
+// PGN 여러 판을 한 판씩 나눔
+export function splitPgn(text) {
+  return text.split(/\n\s*\n(?=\[Event )/).map((s) => s.trim()).filter(Boolean);
+}
