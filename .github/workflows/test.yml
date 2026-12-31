@@ -1,0 +1,22 @@
+name: 테스트
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python -m http.server 8765 >/dev/null 2>&1 &
+      - run: sleep 2 && python tests/e2e.py
+  lessons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-save stockfish@19.0.2
+      - run: node tools/check_lessons.mjs | tee lessons.log && grep -q "문제 0개" lessons.log

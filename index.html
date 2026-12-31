@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>체스 선생님</title>
+  <meta name="theme-color" content="#1f3a2e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css?v=20261229085707">
+</head>
+<body>
+  <header class="top">
+    <button class="brand" id="btn-home" title="홈">♞ 체스 선생님</button>
+    <div class="level" id="level-label"></div>
+    <div class="top-btns">
+      <button class="hub-btn" id="btn-lessons" title="체스 강의">📚 강의</button>
+      <button class="hub-btn" id="btn-records" title="내 기록·실수 복습">📊</button>
+      <button class="hub-btn" id="btn-hub" title="리체스 센터">♞ 리체스 <span id="hub-user"></span></button>
+      <button class="icon-btn" id="btn-mute" title="음성 켜기/끄기" aria-label="음성 켜기/끄기">🔊</button>
+      <button class="hub-btn" id="btn-install" hidden title="앱으로 설치">📲 설치</button>
+      <button class="icon-btn" id="btn-info" title="도움말·백업·앱 정보" aria-label="도움말">❔</button>
+      <button class="icon-btn" id="btn-settings" title="설정" aria-label="설정">⚙️</button>
+    </div>
+  </header>
+
+  <section id="home" class="home" hidden aria-label="홈"></section>
+  <main class="layout">
+    <section class="board-area">
+      <div class="clocks" id="clocks" hidden><span class="clock-box" id="clock-opp"></span><span class="clock-box" id="clock-me"></span></div>
+      <div class="board-row">
+        <div class="evalbar" id="evalbar" title="엔진 기준 내 승률">
+          <div class="eval-fill" id="eval-fill"></div>
+          <span class="eval-label" id="eval-label">내 승률 50%</span>
+        </div>
+        <div class="board-wrap">
+          <div id="board"></div>
+          <div class="coord-target" id="coord-target" hidden></div>
+          <div class="replay-note" id="view-note" hidden></div>
+          <div class="replay-note" id="replay-note" hidden>▶ 상대의 응징 수순을 보여드려요 · 보드를 누르면 건너뛰기</div>
+        </div>
+      </div>
+      <div id="ls-legend" class="ls-legend" hidden></div>
+      <div class="board-btns">
+        <button class="btn" id="btn-new">새 게임</button>
+        <button class="btn" id="btn-undo">↩ 무르기</button>
+        <button class="btn" id="btn-hint">💡 힌트</button>
+        <button class="btn" id="btn-radar">📡 위협 레이더</button>
+        <span id="puzzle-ctrl" class="puzzle-ctrl" hidden>
+          <select id="pz-theme" title="퍼즐 주제"></select>
+          <select id="pz-diff" title="난이도"><option value="easiest">아주 쉬움</option><option value="easier">쉬움</option><option value="normal" selected>보통</option><option value="harder">어려움</option><option value="hardest">아주 어려움</option></select>
+          <button class="btn ghost" id="pz-end">✕ 퍼즐 끝</button>
+        </span>
+        <span id="lesson-ctrl" class="puzzle-ctrl" hidden><button class="btn ghost" id="ls-prev" title="이전 장면 (←)">◀</button><span class="rv-pos" id="ls-pos"></span><button class="btn primary" id="ls-next" title="다음 장면 (→)">▶</button><button class="btn ghost" id="ls-replay" title="이 장면 다시">🔁</button><button class="btn" id="ls-open">📚 목록</button><button class="btn ghost" id="ls-end">✕ 강의 끝</button></span>
+        <span id="mr-ctrl" class="puzzle-ctrl" hidden><span class="rv-pos" id="mr-pos"></span><button class="btn ghost" id="mr-skip" title="건너뛰기">⏭</button><button class="btn ghost" id="mr-end">✕ 복습 끝</button></span>
+        <span id="nav-ctrl" class="nav-ctrl"><button class="btn ghost" id="nav-first" title="처음 (Home)">⏮</button><button class="btn ghost" id="nav-prev" title="이전 수 (←)">◀</button><button class="btn ghost" id="nav-next" title="다음 수 (→)">▶</button><button class="btn ghost" id="nav-last" title="현재 (End)">⏭</button></span>
+        <button class="btn" id="btn-ana" title="지금 국면의 리체스 분석·오프닝 통계 보기">🔬 분석</button>
+        <button class="btn" id="btn-best" title="최선의 수를 화살표로 보여줘요 (굵을수록 더 좋은 수)">🎯 추천 수</button>
+        <button class="btn ghost" id="btn-flip" title="보드 뒤집기">⇅</button>
+        <span id="review-ctrl" class="review-ctrl" hidden>
+          <button class="btn ghost" id="rv-first" title="처음">⏮</button><button class="btn" id="rv-prev" title="이전 수 (←)">◀</button><span class="rv-pos" id="rv-pos"></span><button class="btn primary" id="rv-next" title="다음 수 (→)">▶</button><button class="btn ghost" id="rv-last" title="끝">⏭</button>
+          <button class="btn" id="rv-cont" title="이 국면부터 선생님과 이어서 두기">♟ 여기서 이어 두기</button><button class="btn ghost" id="rv-exit">✕ 복기 끝</button>
+        </span>
+        <span id="human-ctrl" hidden><button class="btn" id="btn-draw">🤝 무승부 제안</button> <button class="btn" id="btn-resign">🏳 기권</button></span>
+      </div>
+      <div id="human-offers"></div>
+    </section>
+
+    <aside class="coach">
+     <div class="coach-main">
+      <div class="coach-head">
+        <div class="avatar" id="avatar">👩‍🏫</div>
+        <div>
+          <div class="coach-name">체스 선생님</div>
+          <div class="source" id="source"></div>
+          <div class="thinking" id="thinking" hidden><span class="dot"></span><span id="thinking-text">선생님이 보고 있어요…</span></div>
+        </div>
+      </div>
+      <div class="bubble info" id="bubble" title="누르면 음성 멈춤" aria-live="polite"><p>엔진을 준비하고 있어요…</p></div>
+      <div class="actions" id="actions"></div>
+      <div class="bx" id="best-panel" hidden></div>
+      <div class="ana" id="ana-panel" hidden>
+        <div class="ana-head"><b>🔬 분석</b><span class="muted small">지금 보고 있는 국면 기준</span><button class="toast-x dark" id="ana-close" title="닫기">✕</button></div>
+        <div id="ana-body"></div>
+      </div>
+     </div>
+     <div class="coach-side">
+      <div class="lp" id="lichess-panel">
+        <div class="lp-head"><b>♞ 리체스</b> <span id="lp-user"></span><span class="lp-ratings" id="lp-ratings"></span></div>
+        <div class="lp-grid">
+          <button class="lp-btn" data-hub="puzzle">🧩<span>퍼즐</span></button>
+          <button class="lp-btn" data-hub="play">⚔️<span>사람과 대국</span></button>
+          <button class="lp-btn" data-hub="games">📚<span>내 기록·복기</span></button>
+          <button class="lp-btn" data-hub="watch">📺<span>TV·중계</span></button>
+          <button class="lp-btn" data-hub="analysis">🔬<span>분석</span></button>
+          <button class="lp-btn" data-hub="people">👥<span>사람·순위</span></button>
+          <button class="lp-btn" data-hub="events">🏆<span>대회·팀</span></button>
+          <button class="lp-btn" data-hub="study">📖<span>스터디</span></button>
+          <button class="lp-btn" data-hub="me">🏠<span>내 정보</span></button>
+          <button class="lp-btn" data-hub="api">🛠<span>API 전체</span></button>
+        </div>
+        <div class="lp-daily" id="lp-daily"></div>
+      </div>
+      <div class="chat panel" id="chat" hidden>
+        <div class="chat-log" id="chat-log"></div>
+        <form id="chat-form" class="row"><input id="chat-input" placeholder="상대에게 채팅" maxlength="140" autocomplete="off"><button class="btn small">보내기</button></form>
+      </div>
+      <div class="opening" id="opening" hidden></div>
+      <details class="panel" open>
+        <summary>기보</summary>
+        <div class="moves" id="moves"></div>
+      </details>
+      <details class="panel">
+        <summary>선생님 이야기 기록</summary>
+        <div class="log" id="log"></div>
+      </details>
+     </div>
+    </aside>
+  </main>
+
+  <!-- 새 게임 -->
+  <dialog id="dlg-new">
+    <form id="form-new" method="dialog">
+      <h3>새 게임</h3>
+      <fieldset>
+        <legend>내 색</legend>
+        <label><input type="radio" name="color" value="w" checked> 백 (먼저 둠)</label>
+        <label><input type="radio" name="color" value="b"> 흑</label>
+        <label><input type="radio" name="color" value="r"> 무작위</label>
+      </fieldset>
+      <fieldset>
+        <legend>상대</legend>
+        <label><input type="radio" name="opp" value="stockfish"> ♟ 스톡피시 (내 기기 · 로그인 없이)</label>
+        <label><input type="radio" name="opp" value="lichess"> ♞ 리체스 AI (로그인 · 리체스 기록에 남음)</label>
+      </fieldset>
+      <fieldset id="fs-style">
+        <legend>방식</legend>
+        <label><input type="radio" name="style" value="practice"> 🎓 연습 모드 — 매 수 코칭, 큰 실수면 멈추고 다시 두기</label>
+        <label><input type="radio" name="style" value="real"> ⏱ 실전 모드 — 도움 없이 끝까지, 끝나면 대국 리포트</label>
+        <label class="row" id="tc-row">시간
+          <select id="new-tc">
+            <option value="none">시간 제한 없음</option>
+            <option value="5+3">5분 + 3초</option><option value="10+5">10분 + 5초</option><option value="15+10">15분 + 10초</option><option value="30+0">30분</option>
+          </select>
+        </label>
+      </fieldset>
+      <fieldset id="fs-locallevel">
+        <legend>♟ 스톡피시 레벨</legend>
+        <label class="row">레벨
+          <select id="new-locallevel">
+            <option value="auto">자동</option>
+            <option value="1">1 입문 (가장 쉬움)</option><option value="2">2 초급</option><option value="3">3 중급</option><option value="4">4 상급</option>
+            <option value="5">5 고수</option><option value="6">6 전문가</option><option value="7">7 마스터</option><option value="8">8 최강 (스톡피시 전력)</option>
+          </select>
+        </label>
+        <p class="note">낮은 레벨은 사람처럼 가끔 실수하고, 높을수록 깊이 계산해요. 자동: 2연승하면 한 단계 올리고 2연패하면 내려요. 무르기·힌트·선생님 설명 모두 자유예요. 인터넷이 없어도 둘 수 있어요.</p>
+      </fieldset>
+      <fieldset id="fs-ailevel">
+        <legend>♞ 리체스 AI 레벨</legend>
+        <label class="row">레벨
+          <select id="new-ailevel">
+            <option value="auto">자동</option>
+            <option value="1">1 (가장 쉬움 · 약 800)</option><option value="2">2 (약 1100)</option><option value="3">3 (약 1400)</option><option value="4">4 (약 1700)</option>
+            <option value="5">5 (약 2000)</option><option value="6">6 (약 2300)</option><option value="7">7 (약 2600)</option><option value="8">8 (가장 강함 · 약 3000)</option>
+          </select>
+        </label>
+        <p class="note">자동: 내 리체스 레이팅으로 시작해서, 2연승하면 한 단계 올리고 2연패하면 한 단계 내려요. 선생님 설명·다시 두기·무르기·힌트는 그대로예요. 게임은 리체스 기록에 남아요.</p>
+      </fieldset>
+      <div class="dlg-btns">
+        <button type="button" class="btn ghost" id="btn-new-cancel">취소</button>
+        <button type="submit" class="btn primary">시작</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 승급 -->
+  <dialog id="dlg-onboard" class="onboard"></dialog>
+  <dialog id="dlg-openings" class="lessons">
+    <div class="ls-head"><h2>📖 오프닝 백과</h2><button class="icon-btn dark" onclick="this.closest('dialog').close()" title="닫기">✕</button></div>
+    <p class="muted">오프닝 이름(영어·한글), ECO 코드, 첫 수(예: e4 c5)로 찾아보세요. 누르면 보드에서 선생님 해설과 함께 따라가요. 자료: lichess chess-openings (CC0)</p>
+    <div class="op-search"><input id="op-q" type="search" placeholder="예: 시실리안, Najdorf, B90, d4 d5 c4" autocomplete="off"><select id="op-eco"><option value="">전체 ECO</option><option value="A">A · 측면·기타</option><option value="B">B · 1.e4 반개방</option><option value="C">C · 1.e4 e5 / 프렌치</option><option value="D">D · 1.d4 d5</option><option value="E">E · 인디언</option></select><span id="op-count" class="muted"></span></div>
+    <div id="op-list" class="op-list"></div>
+  </dialog>
+  <dialog id="dlg-report" class="lessons report"></dialog>
+  <dialog id="dlg-info" class="lessons info"></dialog>
+  <nav class="tabbar" aria-label="주요 메뉴">
+    <button data-tab="home"><span>🏠</span>홈</button>
+    <button data-tab="play"><span>♟</span>대국</button>
+    <button data-tab="lessons"><span>📚</span>강의</button>
+    <button data-tab="mistakes"><span>🔁</span>복습</button>
+    <button data-tab="records"><span>📊</span>기록</button>
+  </nav>
+  <dialog id="dlg-records" class="lessons">
+    <div class="ls-head"><h2>📊 내 기록</h2><button class="icon-btn dark" onclick="this.closest('dialog').close()" title="닫기">✕</button></div>
+    <div id="rc-body"></div>
+  </dialog>
+  <dialog id="dlg-lessons" class="lessons">
+    <div class="ls-head"><h2>📚 체스 강의</h2><button class="icon-btn dark" onclick="this.closest('dialog').close()" title="닫기">✕</button></div>
+    <p class="muted">기초 규칙부터 전술, 오프닝, 전략, 엔드게임까지. 장면마다 선생님 설명을 듣고 직접 둬 보며 익혀요.</p>
+    <div id="ls-progress" class="ls-progress"></div>
+    <div id="ls-list"></div>
+  </dialog>
+  <dialog id="dlg-promo">
+    <h3>어떤 기물로 승급할까요?</h3>
+    <div class="promo-choices"></div>
+  </dialog>
+
+  <!-- 설정 -->
+  <dialog id="dlg-settings">
+    <form id="form-settings" method="dialog">
+      <h3>설정</h3>
+      <fieldset>
+        <legend>선생님 목소리</legend>
+        <label><input type="radio" name="gender" value="female"> 👩‍🏫 여자 선생님 (SunHi)</label>
+        <label><input type="radio" name="gender" value="male"> 👨‍🏫 남자 선생님 (InJoon)</label>
+        <label class="row">직접 선택 <select id="set-voice"></select></label>
+        <label class="row">말하기 속도 <input type="range" id="set-rate" min="0.7" max="1.5" step="0.1"> <span id="rate-val"></span></label>
+        <label><input type="checkbox" id="set-textonly"> 글로만 보기 (음성 끄기)</label>
+        <button type="button" class="btn ghost" id="btn-voice-test">🔈 목소리 들어보기</button>
+        <p class="note" id="voice-note">💡 Microsoft Edge로 열면 훨씬 자연스러운 한국어 목소리(SunHi, InJoon)를 무료로 쓸 수 있어요.</p>
+      </fieldset>
+      <fieldset>
+        <legend>코칭</legend>
+        <label class="row">설명 빈도
+          <select id="set-coachmode">
+            <option value="all">매 수마다 설명</option>
+            <option value="key">중요한 수만 설명</option>
+          </select>
+        </label>
+        <label class="row">평가 기준
+          <select id="set-strict">
+            <option value="gentle">너그럽게 (초보 추천)</option>
+            <option value="normal">정확하게</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="set-punish"> 실수하면 상대의 응징 수순 보여주기</label>
+        <label><input type="checkbox" id="set-oppana"> 상대 수도 분석해서 설명 (좋은 수인지, 무엇을 노리는지)</label>
+        <label><input type="checkbox" id="set-checkwarn"> 위험한 기물이 있으면 두기 전에 경고 (3초 점검)</label>
+        <label><input type="checkbox" id="set-evalbar"> 승률 막대 보이기</label>
+      </fieldset>
+      <fieldset>
+        <legend>보드 모양</legend>
+        <label class="row">말
+          <select id="set-pieces"><option value="3d">입체 나무 말 (회양목·흑단)</option><option value="flat">평면 말 (예전)</option></select>
+        </label>
+        <label class="row">언어 · Language
+          <select id="set-lang"></select>
+        </label>
+        <label class="row">판
+          <select id="set-boardskin"><option value="wood">나무 판 (단풍·호두나무)</option><option value="classic">단색 판 (예전)</option></select>
+        </label>
+        <label class="row">화면 테마
+          <select id="set-theme"><option value="auto">기기 설정 따라가기</option><option value="light">밝게</option><option value="dark">어둡게</option></select>
+        </label>
+        <label><input type="checkbox" id="set-sound"> 말 놓는 소리</label>
+        <label><input type="checkbox" id="set-motion"> 움직임 효과 (들어 올리기·뛰어넘기·잡기 효과)</label>
+      </fieldset>
+      <fieldset>
+        <legend>엔진 (스톡피시·리체스)</legend>
+        <label class="row">분석 방식
+          <select id="set-enginemode">
+            <option value="localFirst">내 기기 스톡피시 우선 (엔드게임 7개 이하는 리체스 정답표)</option>
+            <option value="lichess">리체스 클라우드 우선 (기기 절약)</option>
+            <option value="local">내 기기만 (완전 오프라인)</option>
+          </select>
+        </label>
+        <label class="row">스톡피시 버전
+          <select id="set-enginesize">
+            <option value="auto">자동 (컴퓨터는 강한 버전, 폰은 가벼운 버전)</option>
+            <option value="full">강한 버전 (스톡피시 19 · 처음 한 번 약 100MB 받음)</option>
+            <option value="lite">가벼운 버전 (스톡피시 19 lite · 약 2MB)</option>
+          </select>
+        </label>
+        <p class="note" id="enginesize-now"></p>
+        <p class="note">리체스 우선: 리체스 서버에 저장된 깊은 분석과 엔드게임 정답표를 먼저 쓰고, 거기 없는 국면만 내 컴퓨터가 계산해요.</p>
+        <div class="row"><span id="account-status">로그인 안 됨</span> <button type="button" class="btn" id="btn-login">♞ 리체스로 로그인</button></div>
+        <label><input type="checkbox" id="set-autoimport"> 선생님과 둔 게임이 끝나면 리체스에 자동으로 올리기</label>
+        <label><input type="checkbox" id="set-usebook"> 오프닝에서 상대가 같은 실력대 사람들이 실제로 둔 수를 두기</label>
+        <p class="note">로그인하면 리체스 오프닝 탐색기, 게임 자동 올리기, 리체스 AI 실제 대국을 쓸 수 있어요. 로그인 정보는 이 브라우저에만 저장돼요.</p>
+        <details>
+          <summary>토큰 직접 입력 (고급)</summary>
+          <label class="row">리체스 토큰 <input type="password" id="set-token" placeholder="lip_로 시작" autocomplete="off"></label>
+          <div class="row"><button type="button" class="btn ghost" id="btn-token-check">연결 확인</button> <span id="token-status"></span></div>
+          <p class="note">직접 만든 토큰으로 리체스 AI와 두려면 'Play games with the board API' 권한을 체크해서 만들어야 해요.</p>
+        </details>
+        <p class="note" id="usage-note"></p>
+        <div class="row"><button type="button" class="btn" id="btn-tb-test">🧪 리체스 AI 무르기 시험</button></div>
+        <p class="small" id="tb-test-out">레벨 1 AI와 시험 대국을 잠깐 만들어 e4 한 수를 두고 무르기를 요청해 봐요. 끝나면 시험 대국은 취소해요(약 10초).</p>
+      </fieldset>
+      <div class="dlg-btns">
+        <button type="submit" class="btn primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 리체스 센터 -->
+  <dialog id="dlg-hub" class="hub">
+    <div class="hub-head"><b>♞ 리체스 센터</b><nav id="hub-nav"></nav><button class="icon-btn dark" id="hub-close" title="닫기">✕</button></div>
+    <div class="hub-body">
+      <section class="hub-main" id="hub-main"></section>
+      <aside class="hub-viewer" id="hub-viewer" hidden></aside>
+    </div>
+  </dialog>
+
+  <!-- 리체스 로그인 안내 (필요할 때만) -->
+  <div class="gate" id="gate" hidden>
+    <div class="gate-box">
+      <div class="gate-logo">♞</div>
+      <h2>체스 선생님</h2>
+      <p>리체스에 로그인하면 리체스 AI 대국, 퍼즐, 기록 저장·복기, 사람과 대국을 쓸 수 있어요.<br>강의와 분석은 로그인 없이도 돼요.</p>
+      <p class="err" id="gate-msg"></p>
+      <button class="btn primary big" id="gate-login">♞ 리체스로 로그인</button>
+      <button class="btn ghost" id="gate-continue">나중에 할게요</button>
+      <p class="muted small">계정이 없으면 로그인 화면에서 무료로 가입할 수 있어요. 로그인 정보는 이 브라우저에만 저장돼요.</p>
+      <details><summary class="small">토큰으로 로그인 (고급)</summary><div class="row"><input id="gate-token" type="password" placeholder="lip_..."><button class="btn small" id="gate-token-go">확인</button></div></details>
+    </div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+
+  <script type="module" src="js/main.js?v=20261229085707"></script>
+</body>
+</html>
